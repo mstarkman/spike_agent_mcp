@@ -2,14 +2,19 @@ require "roda"
 
 class App < Roda
   plugin :common_logger
+  plugin :halt
 
   route do |r|
-    r.root do
-      "Task server is running"
+    r.get("mcp") do
+      "mcp"
     end
 
-    r.get("hello", String) do |name|
-      "Hello, #{name}!"
+    r.get("mcp-gem") do
+      "mcp-gem"
+    end
+
+    r.get("mcp-test") do
+      "mcp-test"
     end
   end
 end
