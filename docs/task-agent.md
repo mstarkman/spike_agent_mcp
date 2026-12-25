@@ -268,7 +268,7 @@ The loop also records how many tokens each call used, which is how the model com
 
 ### Destructive tools and auto mode
 
-The server marks each tool with [hints](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), and the agent reads them. The approval rules never mention a tool by name.
+The server marks each tool with [hints](https://modelcontextprotocol.io/specification/2026-07-28/schema#toolannotations), and the agent reads them. The approval rules never mention a tool by name.
 
 | Server says | Asks you first? |
 | --- | --- |

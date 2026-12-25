@@ -5,15 +5,15 @@ class App < Roda
   plugin :halt
 
   route do |r|
-    r.get("mcp") do
+    r.post("mcp") do
       "mcp"
     end
 
-    r.get("mcp-gem") do
+    r.post("mcp-gem") do
       "mcp-gem"
     end
 
-    r.get("mcp-test") do
+    r.post("mcp-test") do
       "mcp-test"
     end
   end

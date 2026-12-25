@@ -9,6 +9,6 @@ class TaskServer::ProjectsStore
   end
 
   def create(name:)
-    @projects.returning.insert(name:)
+    @projects.returning.insert(name:).first
   end
 end

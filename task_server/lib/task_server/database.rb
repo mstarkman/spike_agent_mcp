@@ -4,13 +4,8 @@ Sequel.extension :migration
 
 class TaskServer::Database
   class << self
-    def db
-      new.db
-    end
-
-    def test_db
-      new.test_db
-    end
+    def db = @db ||= new.db
+    def test_db = @test_db ||= new.test_db
   end
 
   def db

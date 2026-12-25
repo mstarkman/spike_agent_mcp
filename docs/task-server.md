@@ -14,13 +14,13 @@ Build a small task server in Ruby that Claude can call over HTTP on your own com
 
 ## Approaches
 
-Recommended: write the protocol by hand first, then add the gem version beside it. The hand-written handler is about 70 lines, so skipping the gem costs little.
+Recommended: write the protocol by hand first, then add the gem version beside it. The hand-written handler is about 110 lines, not counting the tool definitions, and it’s the part you’re here to learn.
 
 | Approach | What you learn | What it costs |
 | --- | --- | --- |
 | By hand, then the gem (recommended) | What each message does, then what the gem saves you | You write the tool definitions twice |
 | Gem only | How to define good tools | The protocol stays hidden |
-| By hand only | The protocol | No input checking, and only the 2025-11-25 version of MCP |
+| By hand only | The protocol | No input checking, and only the 2026-07-28 version of MCP |
 
 Decisions that follow:
 
@@ -28,7 +28,7 @@ Decisions that follow:
 - **Roda for routing.** There is one real endpoint, so a small router is enough. The gem’s HTTP server is a Rack app, so it mounts inside Roda. Sinatra would also work.
 - **Sequel for the database.** It connects in one line, has migrations built in, and comes from Roda’s author.
 - **Puma as the web server.** It runs several threads, and Sequel handles sharing the database between them.
-- **Plain JSON replies, no streaming.** MCP lets a server [answer with a single JSON object](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#sending-messages-to-the-server). These tools finish instantly, so streaming adds nothing.
+- **Plain JSON replies, no streaming.** MCP lets a server [answer with a single JSON object](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#sending-messages). These tools finish instantly, so streaming adds nothing.
 
 ## Structure
 
@@ -59,13 +59,14 @@ flowchart LR
 | File | Job |
 | --- | --- |
 | `config.ru` | Starts the app under Puma |
-| `app.rb` | Roda routes and the [local-only check](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#security-warning) |
+| `app.rb` | Roda routes and the [local-only check](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) |
 | `lib/mcp_by_hand.rb` | Reads MCP messages and builds replies; knows nothing about Roda |
 | `lib/tools.rb` | The same six tools as gem classes |
 | `lib/database.rb` | Connects to your real database and builds the test one |
 | `lib/task_store.rb` | All database queries; knows nothing about MCP |
 | `db/migrations/` | One numbered file per database change |
-| `test/task_store_test.rb` | Minitest tests for the store |
+| `test/task_store_test.rb` | Tests for the store |
+| `test/mcp_by_hand_test.rb` | Tests for the protocol rules |
 
 ## Set up the project
 
@@ -257,7 +258,7 @@ end
 | `complete_task` | `id` | The finished task; safe to call twice | Destructive |
 | `delete_task` | `id` | The task it deleted, or an error if it still has subtasks | Destructive |
 
-Errors are written for the model, because the model reads them and decides what to try next. An unknown id returns “No task with id 99. Call list\_tasks to see valid ids.” MCP calls this a [tool execution error](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#error-handling), which is separate from a JSON-RPC error. The fields each tool needs are listed under [Tool](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool).
+Errors are written for the model, because the model reads them and decides what to try next. An unknown id returns “No task with id 99. Call list\_tasks to see valid ids.” MCP calls this a [tool execution error](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#error-handling), which is separate from a JSON-RPC error. The fields each tool needs are listed under [Tool](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#tool).
 
 The `id` filter on `list_tasks` lets the agent look up one task’s title before it asks you to approve a change. Without it, the 50-task limit could hide the task.
 
@@ -277,7 +278,7 @@ It returns the deleted task, so the agent’s log keeps a copy of what was lost.
 
 ### Telling clients which tools are destructive
 
-Each tool definition can carry [annotations](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations), which are hints about what the tool does. Add these above `TOOLS`, then give every tool one:
+Each tool definition can carry [annotations](https://modelcontextprotocol.io/specification/2026-07-28/schema#toolannotations), which are hints about what the tool does. Add these above `TOOLS`, then give every tool one:
 
 ```ruby
 READS   = { readOnlyHint: true }.freeze
@@ -319,7 +320,7 @@ end
 `tools/list` returns `@tools`. `tools/call` checks `@tools` before it runs anything, so hiding the tool also blocks it:
 
 ```ruby
-raise RpcError.new(-32602, "Unknown tool: #{name}") unless @tools.any? { |tool| tool[:name] == name }
+raise RpcError.new(-32602, "Unknown tool: #{name}", status: 200) unless @tools.any? { |tool| tool[:name] == name }
 ```
 
 In `TaskStore`, set `@db = db` in `initialize`, then add:
@@ -337,31 +338,49 @@ end
 
 ### What goes over the wire
 
-Every message is a [JSON-RPC 2.0](https://www.jsonrpc.org/specification) object sent by [HTTP POST](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#sending-messages-to-the-server). JSON-RPC is a short spec, so read it first: the [request object](https://www.jsonrpc.org/specification#request_object), [notifications](https://www.jsonrpc.org/specification#notification), the [response object](https://www.jsonrpc.org/specification#response_object) and the [examples](https://www.jsonrpc.org/specification#examples) cover what you need. MCP adds [a few rules of its own](https://modelcontextprotocol.io/specification/2025-11-25/basic#messages).
+The hand-written server speaks [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28), the newest version. It’s [stateless](https://modelcontextprotocol.io/specification/2026-07-28/basic#statelessness): there’s no handshake, and every request carries everything the server needs.
+
+Every message is a [JSON-RPC 2.0](https://www.jsonrpc.org/specification) object sent by [HTTP POST](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#sending-messages). JSON-RPC is a short spec, so read it first: the [request object](https://www.jsonrpc.org/specification#request_object), the [response object](https://www.jsonrpc.org/specification#response_object) and the [examples](https://www.jsonrpc.org/specification#examples) cover what you need. MCP adds [a few rules of its own](https://modelcontextprotocol.io/specification/2026-07-28/basic#messages).
 
 This request creates a task:
 
-```json
+```http
+POST /mcp HTTP/1.1
+MCP-Protocol-Version: 2026-07-28
+Mcp-Method: tools/call
+Mcp-Name: create_task
+
 {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
- "params": {"name": "create_task", "arguments": {"title": "Learn MCP"}}}
+ "params": {"name": "create_task", "arguments": {"title": "Learn MCP"},
+  "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}}}}
 ```
 
-The server has to handle these cases:
+The [three headers](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#standard-request-headers) repeat what’s in the body. That lets a proxy route the request without reading the body, and it’s why the server has to check that they agree.
 
-| Message | Reply | Spec |
+The server answers three methods:
+
+| Method | Reply | Spec |
 | --- | --- | --- |
-| `initialize` | Protocol version, capabilities, server name | [Initialization](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle#initialization) |
-| `notifications/initialized` | Status 202, empty body | [Sending messages](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#sending-messages-to-the-server) |
-| `ping` | An empty result | [Ping](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/ping#behavior-requirements) |
-| `tools/list` | The six tool definitions | [Listing tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#listing-tools) |
-| `tools/call` | The tool’s result as text | [Calling tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#calling-tools) |
-| Any other method | Error -32601, method not found | [JSON-RPC error codes](https://www.jsonrpc.org/specification#error_object) |
-| Any request that isn’t a POST | Status 405 | [Listening for messages](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#listening-for-messages-from-the-server) |
-| An `MCP-Protocol-Version` header you don’t support | Status 400 | [Protocol version header](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#protocol-version-header) |
+| `server/discover` | The versions and capabilities it supports | [Discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover) |
+| `tools/list` | The six tool definitions | [Listing tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#listing-tools) |
+| `tools/call` | The tool’s result as text | [Calling tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#calling-tools) |
 
-These links go to the 2025-11-25 spec on purpose, because that is the version the hand-written server speaks. The site will say a newer version exists.
+Every result also has `resultType: "complete"`. The first two add `ttlMs` and `cacheScope`, which tell the client [how long it may reuse the answer](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching). `ttlMs: 0` means don’t reuse it, so a tool you just edited shows up right away.
 
-The newest MCP version (2026-07-28) [replaces `initialize`](https://modelcontextprotocol.io/specification/2026-07-28/changelog#major-changes) with version details on every request. Claude Code tries that first, then [falls back to `initialize`](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#backward-compatibility) when a server doesn’t support it. The gem handles both.
+Everything else is an error:
+
+| Problem | Status | Code | Spec |
+| --- | --- | --- | --- |
+| A header is missing or doesn’t match the body | 400 | -32020 | [Server validation](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#server-validation) |
+| A version you don’t support | 400 | -32022, with a list of the ones you do | [Version negotiation](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning#protocol-version-negotiation) |
+| A required `_meta` field is missing | 400 | -32602 | [`_meta`](https://modelcontextprotocol.io/specification/2026-07-28/basic/index#meta) |
+| A method you don’t have | 404 | -32601 | [Protocol version header](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#protocol-version-header) |
+| A tool you don’t have | 200 | -32602 | [Tool errors](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#error-handling) |
+| The body isn’t valid JSON | 400 | -32700 | [JSON-RPC error codes](https://www.jsonrpc.org/specification#error_object) |
+| Not a POST | 405 | None | [Earlier revisions](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#earlier-streamable-http-revisions) |
+
+**The older version.** Through 2025-11-25, a client had to send `initialize` before anything else. You’ll still meet servers and clients that work that way. This server refuses them with an error that names the version it speaks. The gem version answers both, so point an older client at `/mcp-gem`.
 
 ### Roda app
 
@@ -380,40 +399,102 @@ class App < Roda
     r.is SERVERS.keys do |path| # matches either path and tells you which one
       r.halt [405, { "allow" => "POST" }, []] unless r.post?
 
-      # No header is fine: the first initialize request doesn't send one.
-      version = env["HTTP_MCP_PROTOCOL_VERSION"]
-      r.halt [400, {}, []] if version && version != McpByHand::VERSION
-
-      status, body = SERVERS[path].handle(r.body.read)
+      status, body = SERVERS[path].handle(
+        r.body.read,
+        version: env["HTTP_MCP_PROTOCOL_VERSION"], method: env["HTTP_MCP_METHOD"], name: env["HTTP_MCP_NAME"]
+      )
       response.status = status
       response["content-type"] = "application/json"
-      body ? JSON.generate(body) : ""
+      JSON.generate(body)
     end
   end
 end
 ```
 
-`McpByHand::VERSION` is `"2025-11-25"`, and the `initialize` reply uses the same constant. Expect one 400 in the log each time Claude Code connects: it tries the newest version first, gets refused, then sends `initialize`.
+Rack turns each header into an `env` key by upper-casing it and adding `HTTP_`. The app passes the three values in, so the handler still knows nothing about Roda.
 
 ### Handler by hand
 
-This is the heart of it: one method that turns a message into a status and a reply. The reply shape is JSON-RPC’s [response object](https://www.jsonrpc.org/specification#response_object), and codes such as -32700 come from its [error object](https://www.jsonrpc.org/specification#error_object).
+This is the heart of it: one method that turns a request into a status and a reply.
 
 ```ruby
-def handle(json)
-  message = JSON.parse(json)
-  return [202, nil] unless message.key?("id") # a notification: accept it, send no body
+VERSION = "2026-07-28"
+META = "io.modelcontextprotocol"
 
-  result = dispatch(message["method"], message["params"] || {})
-  [200, { jsonrpc: "2.0", id: message["id"], result: result }]
+# version, method and name are the values of the three MCP headers.
+def handle(json, version:, method:, name:)
+  request = JSON.parse(json)
+  raise RpcError.new(-32600, "Expected one request with an id.") unless request.is_a?(Hash) && request["id"]
+
+  params = request["params"] || {}
+  check_headers(request["method"], params, version: version, method: method, name: decode(name))
+  [200, { jsonrpc: "2.0", id: request["id"], result: finish(dispatch(request["method"], params)) }]
 rescue JSON::ParserError
-  [400, { jsonrpc: "2.0", id: nil, error: { code: -32700, message: "Parse error" } }]
+  [400, { jsonrpc: "2.0", error: { code: -32700, message: "Parse error" } }]
 rescue RpcError => e
-  [200, { jsonrpc: "2.0", id: message["id"], error: { code: e.code, message: e.message } }]
+  id = request["id"] if request.is_a?(Hash)
+  [e.status, { jsonrpc: "2.0", id: id, error: { code: e.code, message: e.message, data: e.data }.compact }.compact]
 end
 ```
 
-`dispatch` is a `case` statement over the table above.
+`RpcError` is a small error class with a `code`, a `status` (400 unless you say otherwise) and optional `data`.
+
+The checks run before any tool does:
+
+```ruby
+# Every request says which version it speaks, once in a header and once in the body.
+def check_headers(body_method, params, version:, method:, name:)
+  meta = params["_meta"] || {}
+  body_version = meta["#{META}/protocolVersion"]
+
+  mismatch!("Mcp-Method", method, body_method)
+  mismatch!("MCP-Protocol-Version", version, body_version) if version.nil? || body_version
+  mismatch!("Mcp-Name", name, params["name"]) if body_method == "tools/call"
+
+  missing = %w[protocolVersion clientCapabilities].reject { |key| meta["#{META}/#{key}"] }
+  raise RpcError.new(-32602, "Missing from _meta: #{missing.join(", ")}") if missing.any?
+  return if version == VERSION
+
+  raise RpcError.new(-32022, "Unsupported protocol version", data: { supported: [VERSION], requested: version })
+end
+
+def mismatch!(header, value, expected)
+  return if value && value == expected
+
+  raise RpcError.new(-32020, "Header mismatch: #{header} is #{value.inspect} but the body says " \
+                             "#{expected.inspect}. This server speaks MCP #{VERSION} only.")
+end
+
+# Names with unusual characters arrive as =?base64?...?=
+def decode(name)
+  return name unless name&.start_with?("=?base64?") && name.end_with?("?=")
+
+  name.delete_prefix("=?base64?").delete_suffix("?=").unpack1("m").force_encoding("UTF-8")
+end
+```
+
+Then `dispatch` picks the method, and `finish` adds what every result needs:
+
+```ruby
+def dispatch(method, params)
+  case method
+  when "server/discover" then cacheable(supportedVersions: [VERSION], capabilities: { tools: {} })
+  when "tools/list"      then cacheable(tools: @tools)
+  when "tools/call"      then call_tool(params["name"], params["arguments"] || {})
+  else raise RpcError.new(-32601, "Method not found: #{method}", status: 404)
+  end
+end
+
+# 0 means "ask again next time", so a tool you just edited shows up right away.
+def cacheable(result) = result.merge(ttlMs: 0, cacheScope: "private")
+
+# Every result carries these two.
+def finish(result)
+  { resultType: "complete", **result, _meta: { "#{META}/serverInfo" => { name: "tasks", version: "0.1.0" } } }
+end
+```
+
+The [protocol tests](testing.md#protocol-tests) cover each of these rules without a web server or a database.
 
 ### The same tool with the gem
 
@@ -448,7 +529,12 @@ You start the server yourself and leave it running in a terminal. When you reach
 2. Check it without any AI involved:
 
    ```bash
-   curl http://127.0.0.1:9292/mcp -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+   curl http://127.0.0.1:9292/mcp \
+     -H 'MCP-Protocol-Version: 2026-07-28' \
+     -H 'Mcp-Method: tools/list' \
+     -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientCapabilities": {}}}}'
    ```
 3. Connect Claude Code, from the root of this repo:
 
@@ -458,17 +544,18 @@ You start the server yourself and leave it running in a terminal. When you reach
    ```
 4. Ask Claude Code: "Add a task to read the MCP spec, due January 5."
 
-No API key is needed, because Claude Code uses your subscription. Keep the address at `127.0.0.1`, as [MCP’s security rules](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#security-warning) advise. There is no sign-in, so nothing outside your computer should be able to reach it.
+No API key is needed, because Claude Code uses your subscription. Keep the address at `127.0.0.1`, as [MCP’s security rules](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) advise. There is no sign-in, so nothing outside your computer should be able to reach it.
 
 ## Build order
 
 Start from the working app in “Set up the project”. Each step ends with something you can run.
 
 1. **Task store.** Write both migrations and run them. Then write `TaskStore` and its [tests](testing.md#task-store-tests) against an in-memory database. No MCP yet.
-2. **First reply.** Get the Roda app to answer `initialize`, `ping` and `tools/list`, with a hint on every tool. Answer an unsupported protocol version with a 400. Check each with curl.
-3. **Tool calls.** Add `tools/call` for all six tools. Connect Claude Code and manage real tasks with it.
-4. **Gem version.** Add the six tool classes and mount them at `/mcp-gem`. Compare the replies from both.
-5. **Test endpoint.** Add `/mcp-test` and `clear_test_data`. Check with curl that clearing it leaves your real tasks alone, and that `/mcp` refuses the tool.
+2. **First reply.** Get the Roda app to answer `server/discover` and `tools/list`, with a hint on every tool. Check both with curl.
+3. **The checks.** Refuse mismatched headers, other versions and missing `_meta` fields. Use the [protocol tests](testing.md#protocol-tests) to know when you’re done.
+4. **Tool calls.** Add `tools/call` for all six tools. Connect Claude Code and manage real tasks with it.
+5. **Gem version.** Add the six tool classes and mount them at `/mcp-gem`. Compare the replies from both.
+6. **Test endpoint.** Add `/mcp-test` and `clear_test_data`. Check with curl that clearing it leaves your real tasks alone, and that `/mcp` refuses the tool.
 
 Then break it on purpose and watch what Claude does:
 
@@ -476,6 +563,7 @@ Then break it on purpose and watch what Claude does:
 - Replace the helpful “no task with id” message with just “error”.
 - Send `status: "banana"` to both versions. The gem rejects it before your code runs; by hand, your code has to.
 - Stop the server in the middle of a conversation.
+- Send `initialize` to both versions. The gem answers it; yours refuses.
 
 **Done when** Claude Code can add, list, complete and delete tasks through both addresses, and you can explain every message in the log.
 
@@ -484,8 +572,8 @@ After this comes [your own agent](task-agent.md): a loop that calls this same se
 ## Sources
 
 - [JSON-RPC 2.0 specification](https://www.jsonrpc.org/specification)
-- [MCP specification, 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25) (the hand-written server follows this one)
-- [What changed in MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/changelog)
+- [MCP specification, 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28)
+- [What changed from 2025-11-25](https://modelcontextprotocol.io/specification/2026-07-28/changelog)
 - [MCP Ruby SDK transports](https://github.com/modelcontextprotocol/ruby-sdk/blob/main/docs/_server/transports.md)
 - [Sequel migrations guide](https://sequel.jeremyevans.net/rdoc/files/doc/migration_rdoc.html)
 - [Sequel cheat sheet](https://sequel.jeremyevans.net/rdoc/files/doc/cheat_sheet_rdoc.html)

@@ -2,11 +2,12 @@
 
 Part of [spike_agent_mcp](../README.md). See also the [task server](task-server.md) and the [agent](task-agent.md).
 
-There are three kinds of tests. The first two check your Ruby, which is predictable. The third checks the model, which isn’t.
+There are four kinds of tests. The first three check your Ruby, which is predictable. The last one checks the model, which isn’t.
 
 | Test | What it checks | Command | Needs |
 | --- | --- | --- | --- |
 | [Task store](#task-store-tests) | Saving, completing and deleting tasks | `bundle exec ruby test/task_store_test.rb` in `task_server` | Nothing |
+| [Protocol](#protocol-tests) | Headers, versions, replies and errors | `bundle exec ruby test/mcp_by_hand_test.rb` in `task_server` | Nothing |
 | [Agent loop](#agent-loop-tests) | The loop, with a fake model | `bundle exec ruby test/agent_test.rb` in `task_agent` | Nothing |
 | [Comparing models](#comparing-models) | Whether a real model does the job | `op run --env-file=.env -- bundle exec ruby agent.rb --test` in `task_agent` | Task server running, API key, API credit |
 
@@ -60,6 +61,105 @@ class TaskStoreTest < Minitest::Test
 
   def test_rejects_dates_that_do_not_exist
     assert_raises(TaskStore::Invalid) { @store.create(title: "x", due_on: "2027-02-30") }
+  end
+end
+```
+
+## Protocol tests
+
+These call the hand-written handler directly, with a fake store. `send_request` builds a correct request, and each test breaks one part of it. This is `task_server/test/mcp_by_hand_test.rb`:
+
+```ruby
+require "json"
+require "minitest/autorun"
+require_relative "../lib/mcp_by_hand"
+
+# Checks the protocol rules. No web server and no database.
+class McpByHandTest < Minitest::Test
+  FakeStore = Struct.new(:projects) do
+    def list_projects = projects
+    def delete(_id) = raise(TaskStore::NotFound, "No task with id 9.")
+  end
+
+  def setup = @server = McpByHand.new(FakeStore.new([{ id: 1, name: "Launch" }]))
+
+  # Sends a correct request. Pass a header or meta to break one part of it.
+  def send_request(method, params = {}, meta: {}, **headers)
+    meta = { "io.modelcontextprotocol/protocolVersion" => McpByHand::VERSION,
+             "io.modelcontextprotocol/clientCapabilities" => {} }.merge(meta).compact
+    headers = { version: McpByHand::VERSION, method: method, name: params[:name] }.merge(headers)
+    body = { jsonrpc: "2.0", id: 7, method: method, params: params.merge(_meta: meta) }
+    @server.handle(JSON.generate(body), **headers)
+  end
+
+  def assert_error(status, code, reply)
+    assert_equal [status, code], [reply[0], reply[1].dig(:error, :code)]
+  end
+
+  def test_discover_lists_the_version_and_tools_support
+    status, reply = send_request("server/discover")
+    assert_equal 200, status
+    assert_equal ["2026-07-28"], reply[:result][:supportedVersions]
+    assert_equal({ tools: {} }, reply[:result][:capabilities])
+  end
+
+  def test_every_result_is_marked_complete
+    [send_request("tools/list"), send_request("tools/call", { name: "list_projects" })].each do |_, reply|
+      assert_equal "complete", reply[:result][:resultType]
+      assert_equal 7, reply[:id]
+    end
+  end
+
+  def test_the_tool_list_has_hints_and_caching_fields
+    result = send_request("tools/list")[1][:result]
+    assert_equal 6, result[:tools].size
+    assert result[:tools].all? { |tool| tool[:annotations] }
+    assert result.key?(:ttlMs)
+    assert result.key?(:cacheScope)
+  end
+
+  def test_headers_must_match_the_body
+    assert_error 400, -32020, send_request("tools/list", method: "tools/call")
+    assert_error 400, -32020, send_request("tools/list", method: nil)
+    assert_error 400, -32020, send_request("tools/list", version: nil)
+    assert_error 400, -32020, send_request("tools/list", version: "2025-11-25")
+    assert_error 400, -32020, send_request("tools/call", { name: "delete_task" }, name: "list_tasks")
+  end
+
+  def test_an_encoded_name_header_is_decoded
+    status, = send_request("tools/call", { name: "list_projects" }, name: "=?base64?#{["list_projects"].pack("m0")}?=")
+    assert_equal 200, status
+  end
+
+  def test_other_versions_are_refused_with_a_list_of_good_ones
+    reply = send_request("tools/list", version: "1900-01-01",
+                                       meta: { "io.modelcontextprotocol/protocolVersion" => "1900-01-01" })
+    assert_error 400, -32022, reply
+    assert_equal({ supported: ["2026-07-28"], requested: "1900-01-01" }, reply[1][:error][:data])
+  end
+
+  def test_required_meta_fields
+    assert_error 400, -32602, send_request("tools/list", meta: { "io.modelcontextprotocol/clientCapabilities" => nil })
+    assert_error 400, -32602, send_request("tools/list", meta: { "io.modelcontextprotocol/protocolVersion" => nil })
+  end
+
+  def test_the_old_handshake_is_refused_and_names_the_version
+    body = JSON.generate(jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25" })
+    status, reply = @server.handle(body, version: nil, method: nil, name: nil)
+    assert_equal 400, status
+    assert_includes reply[:error][:message], "2026-07-28"
+  end
+
+  def test_unknown_methods_and_bad_json
+    assert_error 404, -32601, send_request("ping")
+    assert_error 400, -32700, @server.handle("{oops", version: nil, method: nil, name: nil)
+    assert_error 400, -32600, @server.handle("[]", version: nil, method: nil, name: nil)
+  end
+
+  def test_a_tool_that_fails_is_a_result_but_an_unknown_tool_is_an_error
+    status, reply = send_request("tools/call", { name: "delete_task", arguments: { id: 9 } })
+    assert_equal [200, true], [status, reply[:result][:isError]]
+    assert_error 200, -32602, send_request("tools/call", { name: "clear_test_data" })
   end
 end
 ```
