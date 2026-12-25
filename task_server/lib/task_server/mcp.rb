@@ -4,8 +4,11 @@ class TaskServer::Mcp
     @db = test ? TaskServer::Database.test_db : TaskServer::Database.db
   end
 
-  def handle
-    "I did it! #{@test}"
+  def handle(body:)
+    request = TaskServer::Request.load(body:)
+    request.validate
+  rescue TaskServer::Error => e
+    TaskServer::Response.error(request:, e:)
   end
 
   private

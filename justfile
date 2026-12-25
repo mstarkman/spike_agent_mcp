@@ -30,3 +30,13 @@ default:
 [working-directory: 'task_server']
 dev-server:
     watchexec --restart --exts rb,ru -- bundle exec puma -b tcp://127.0.0.1:9292
+
+# Run every test, or one file: just test test/method_not_allowed_test.rb
+[working-directory: 'task_server']
+test *files:
+    bundle exec ruby -e 'files = ARGV.empty? ? Dir["test/**/*_test.rb"] : ARGV.dup; ARGV.clear; files.each { |file| require File.expand_path(file) }' {{files}}
+
+# Run the tests now, then again whenever a Ruby file changes. Takes a file, like test
+[working-directory: 'task_server']
+test-watch *files:
+    watchexec --restart --exts rb,ru -- just test {{files}}
