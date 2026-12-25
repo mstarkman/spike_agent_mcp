@@ -1,6 +1,11 @@
 # Path is relative to task_server
 db_url := 'sqlite://db/data/tasks.db'
 
+# Open IRB with the app and everything in lib loaded
+[working-directory: 'task_server']
+console:
+    bundle exec irb -r ./app -r ./lib/task_server
+
 # Open a Sequel console on the tasks database
 [working-directory: 'task_server']
 db:
