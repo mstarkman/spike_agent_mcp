@@ -9,6 +9,6 @@ class TaskServer::TasksStore
   end
 
   def create(title:, due_on: nil)
-    @tasks.insert(title:, due_on:)
+    @tasks.returning.insert(title:, due_on:)
   end
 end

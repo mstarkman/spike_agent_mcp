@@ -9,7 +9,6 @@ class TaskServer::ProjectsStore
   end
 
   def create(name:)
-    puts @projects.inspect
-    @projects.insert(name:)
+    @projects.returning.insert(name:)
   end
 end
