@@ -5,6 +5,7 @@ class TaskServer::Response
     end
 
     def success(request:, result:)
+      new(request:).send(:success, result:)
     end
   end
 
@@ -13,6 +14,17 @@ class TaskServer::Response
   end
 
   private
+
+  def success(result:)
+    build_success_response(result:)
+  end
+
+  def build_success_response(result:)
+    [
+      200,
+      wrapper.merge(result:)
+    ]
+  end
 
   def error(e:)
     case e

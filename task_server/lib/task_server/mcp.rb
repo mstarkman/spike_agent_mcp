@@ -7,6 +7,8 @@ class TaskServer::Mcp
   def handle(body:)
     request = TaskServer::Request.load(body:)
     request.validate
+    result = handle_method(method: request.requested_method)
+    TaskServer::Response.success(request:, result:)
   rescue TaskServer::Error => e
     TaskServer::Response.error(request:, e:)
   end
@@ -17,4 +19,18 @@ class TaskServer::Mcp
 
   def tasks_store = @tasks_store ||= TaskServer::TasksStore.new(db:)
   def projects_store = @projects_store ||= TaskServer::ProjectsStore.new(db:)
+
+  def handle_method(method:)
+    case method
+    when "server/discover"
+      {
+        resultType: "complete",
+        supportedVersions: ["2026-07-28"],
+        capabilities: {"tools" => {}},
+        ttlMs: 0,
+        cacheScope: "private",
+        _meta: {"io.modelcontextprotocol/serverInfo" => {"name" => "tasks", "version" => "0.1.0"}}
+      }
+    end
+  end
 end
