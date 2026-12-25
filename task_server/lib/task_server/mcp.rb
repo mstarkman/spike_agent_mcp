@@ -23,14 +23,18 @@ class TaskServer::Mcp
   def handle_method(method:)
     case method
     when "server/discover"
-      {
-        resultType: "complete",
-        supportedVersions: ["2026-07-28"],
-        capabilities: {"tools" => {}},
-        ttlMs: 0,
-        cacheScope: "private",
-        _meta: {"io.modelcontextprotocol/serverInfo" => {"name" => "tasks", "version" => "0.1.0"}}
-      }
+      handle_server_discover
     end
+  end
+
+  def handle_server_discover
+    {
+      resultType: "complete",
+      supportedVersions: ["2026-07-28"],
+      capabilities: {"tools" => {}},
+      ttlMs: 0,
+      cacheScope: "private",
+      _meta: {"io.modelcontextprotocol/serverInfo" => {"name" => "tasks", "version" => "0.1.0"}}
+    }
   end
 end
