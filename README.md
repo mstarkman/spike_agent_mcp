@@ -23,6 +23,7 @@ Design only. The `task_server` and `task_agent` folders don't exist yet. Each de
 | Doc | What's in it |
 | --- | --- |
 | [Task server](docs/task-server.md) | The protocol, database, tools, test endpoint, setup and build order |
+| [Wire messages](docs/wire-messages.md) | Every HTTP request and response the task server handles, including every error |
 | [Agent](docs/task-agent.md) | The agent loop, approval rules, setup, build order, and skills |
 | [Testing](docs/testing.md) | Tests for the server and the agent, comparing models, and the full test code |
 
@@ -33,6 +34,7 @@ spike_agent_mcp/
   README.md
   docs/
     task-server.md
+    wire-messages.md
     task-agent.md
     testing.md
   task_server/     to build first: Roda, Puma, Sequel, SQLite
