@@ -110,7 +110,7 @@ Get a plain web app running before you write any MCP code. You need Ruby 3.2 or 
    curl http://127.0.0.1:9292/hello/Mark
    ```
 
-You should see “Task server is running” and “Hello, Mark”. Press Ctrl+C and start Puma again after each code change, because it doesn’t reload files by itself.
+You should see “Task server is running” and “Hello, Mark”. Puma doesn’t reload files by itself, so from here on press Ctrl+C and start it with `just start-mcp` instead. That uses [watchexec](https://github.com/watchexec/watchexec) to restart Puma whenever you save a Ruby file. Each restart also empties the in-memory test database, so don’t edit server code during an agent test run.
 
 What each piece does:
 

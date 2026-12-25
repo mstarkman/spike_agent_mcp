@@ -1,0 +1,6 @@
+!mise.toml
+!justfile
+!.lazy.lua
+
+task_server/db/data/*
+!task_server/db/data/.keep
