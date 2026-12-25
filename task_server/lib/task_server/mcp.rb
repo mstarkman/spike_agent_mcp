@@ -24,17 +24,43 @@ class TaskServer::Mcp
     case method
     when "server/discover"
       handle_server_discover
+    when "tools/list"
+      handle_tools_list
     end
   end
 
   def handle_server_discover
+    complete_result({
+      supportedVersions: ["2026-07-28"],
+      capabilities: {"tools" => {}}
+    })
+  end
+
+  def tools
+    list = [
+      TaskServer::Tools::ListProjectsTool,
+      TaskServer::Tools::CreateProjectTool,
+      TaskServer::Tools::ListTasksTool,
+      TaskServer::Tools::CreateTaskTool,
+      TaskServer::Tools::CompleteTaskTool,
+      TaskServer::Tools::DeleteTaskTool
+    ]
+    list << TaskServer::Tools::ClearTestDataTool if @test
+    list
+  end
+
+  def handle_tools_list
+    complete_result({
+      tools: tools.map(&:metadata)
+    })
+  end
+
+  def complete_result(details = {})
     {
       resultType: "complete",
-      supportedVersions: ["2026-07-28"],
-      capabilities: {"tools" => {}},
       ttlMs: 0,
       cacheScope: "private",
       _meta: {"io.modelcontextprotocol/serverInfo" => {"name" => "tasks", "version" => "0.1.0"}}
-    }
+    }.merge(details)
   end
 end
