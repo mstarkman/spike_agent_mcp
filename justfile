@@ -1,4 +1,23 @@
+# Path is relative to task_server
+db_url := 'sqlite://db/data/tasks.db'
+
+# Open a Sequel console on the tasks database
+[working-directory: 'task_server']
+db:
+    bundle exec sequel -E {{db_url}}
+
+# Apply pending migrations to the tasks database
+[working-directory: 'task_server']
+db-migrate:
+    bundle exec sequel -m db/migrations {{db_url}}
+
+# Undo the most recent migration on the tasks database
+[working-directory: 'task_server']
+db-rollback:
+    bundle exec sequel -c 'Sequel.extension :migration; Sequel::Migrator.run(DB, "db/migrations", relative: -1)' {{db_url}}
+
 # List all available recipes
+[default]
 default:
     @just --list
 

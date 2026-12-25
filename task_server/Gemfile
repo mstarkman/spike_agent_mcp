@@ -11,3 +11,5 @@ gem "sqlite3", "~> 2.11"
 gem "minitest", "~> 6.1"
 
 gem "standard", "~> 1.57"
+
+gem "irb", "~> 1.19"
