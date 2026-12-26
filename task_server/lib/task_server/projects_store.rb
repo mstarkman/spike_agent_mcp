@@ -5,7 +5,7 @@ class TaskServer::ProjectsStore
   end
 
   def all
-    @projects.all
+    @projects.reverse(:id).limit(50).all
   end
 
   def create(name:)

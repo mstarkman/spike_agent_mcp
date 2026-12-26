@@ -6,4 +6,8 @@ class TaskServer::Tools::ListProjectsTool < TaskServer::Tools::Base
     type: "object",
     additionalProperties: false
   })
+
+  def call(**arguments)
+    @projects_store.all
+  end
 end

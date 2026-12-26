@@ -62,26 +62,7 @@ class CreateProjectTest < IntegrationTest
   private
 
   def create_project(name)
-    send_request("POST", "/mcp-test", body: JSON.generate(
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: {
-        name: "create_project",
-        arguments: {name:},
-        _meta: {
-          "io.modelcontextprotocol/protocolVersion" => "2026-07-28",
-          "io.modelcontextprotocol/clientInfo" => {name: "example-client", version: "1.0.0"},
-          "io.modelcontextprotocol/clientCapabilities" => {}
-        }
-      }
-    ), headers: {
-      "Content-Type" => "application/json",
-      "Accept" => "application/json, text/event-stream",
-      "MCP-Protocol-Version" => "2026-07-28",
-      "Mcp-Method" => "tools/call",
-      "Mcp-Name" => "create_project"
-    })
+    call_tool("create_project", id: 2, arguments: {name:})
   end
 
   def assert_tool_error(text, response)
@@ -100,10 +81,5 @@ class CreateProjectTest < IntegrationTest
       },
       JSON.parse(response.body)
     )
-  end
-
-  def projects
-    IntegrationTest.port # loads the app, which defines TaskServer
-    TaskServer::Database.test_db[:projects]
   end
 end

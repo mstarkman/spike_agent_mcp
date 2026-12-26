@@ -1,5 +1,6 @@
 ENV["RACK_ENV"] = "test" # turns off request logging in app.rb
 
+require "json"
 require "minitest/autorun"
 require "net/http"
 require "puma"
@@ -32,5 +33,34 @@ class IntegrationTest < Minitest::Test
     Net::HTTP.start(HOST, IntegrationTest.port) do |http|
       http.send_request(verb, path, body, headers)
     end
+  end
+
+  # Sends a tools/call request to /mcp-test. Leave out arguments to send none.
+  def call_tool(name, id:, **params)
+    send_request("POST", "/mcp-test", body: JSON.generate(
+      jsonrpc: "2.0",
+      id:,
+      method: "tools/call",
+      params: {
+        name:,
+        **params,
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion" => "2026-07-28",
+          "io.modelcontextprotocol/clientInfo" => {name: "example-client", version: "1.0.0"},
+          "io.modelcontextprotocol/clientCapabilities" => {}
+        }
+      }
+    ), headers: {
+      "Content-Type" => "application/json",
+      "Accept" => "application/json, text/event-stream",
+      "MCP-Protocol-Version" => "2026-07-28",
+      "Mcp-Method" => "tools/call",
+      "Mcp-Name" => name
+    })
+  end
+
+  def projects
+    IntegrationTest.port # loads the app, which defines TaskServer
+    TaskServer::Database.test_db[:projects]
   end
 end
