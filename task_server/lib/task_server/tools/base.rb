@@ -1,4 +1,6 @@
 class TaskServer::Tools::Base
+  TYPES = {"string" => [String, "a string"], "integer" => [Integer, "an integer"]}
+
   class << self
     def tool_name(name = nil)
       return @name if name.nil?
@@ -48,7 +50,27 @@ class TaskServer::Tools::Base
     end
 
     def call(projects_store:, tasks_store:, **arguments)
+      check_arguments(arguments)
       new(projects_store:, tasks_store:).call(**arguments)
+    end
+
+    private
+
+    def check_arguments(arguments)
+      properties = @input_schema.fetch(:properties, {})
+      required = @input_schema.fetch(:required, []).map(&:to_sym)
+
+      missing = required.find { |name| !arguments.key?(name) }
+      raise TaskServer::ToolError, "Missing required argument: #{missing}." if missing
+
+      arguments.each do |name, value|
+        unless properties.key?(name)
+          raise TaskServer::ToolError, "Unknown argument: #{name}. #{@name} takes #{properties.keys.join(", ")}."
+        end
+
+        type, label = TYPES.fetch(properties[name][:type])
+        raise TaskServer::ToolError, "#{name} must be #{label}." unless value.is_a?(type)
+      end
     end
   end
 

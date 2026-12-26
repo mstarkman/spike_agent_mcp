@@ -13,4 +13,11 @@ class TaskServer::Tools::CreateTaskTool < TaskServer::Tools::Base
     },
     additionalProperties: false
   })
+
+  def call(**arguments)
+    @projects_store.find(id: arguments[:project_id]) if arguments[:project_id]
+    @tasks_store.find(id: arguments[:parent_id]) if arguments[:parent_id]
+
+    @tasks_store.create(**arguments)
+  end
 end

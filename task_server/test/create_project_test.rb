@@ -3,33 +3,12 @@ require "json"
 
 # The exchanges in docs/wire-messages.md#create_project and #tool-errors
 class CreateProjectTest < IntegrationTest
-  # The test database is shared by the whole run, and project names are unique.
   def setup
-    projects.delete
+    clear_test_database
   end
 
   def test_create_project_saves_the_project_and_returns_it
-    response = create_project("Newsletter launch")
-
-    assert_equal "200", response.code
-    assert_equal "application/json", response["content-type"]
-
-    body = JSON.parse(response.body)
-    # The id and time change on every run, so text is checked separately below.
-    text = body.dig("result", "content", 0)&.delete("text")
-    assert_equal(
-      {
-        "jsonrpc" => "2.0",
-        "id" => 2,
-        "result" => {
-          "resultType" => "complete",
-          "content" => [{"type" => "text"}],
-          "isError" => false,
-          "_meta" => {"io.modelcontextprotocol/serverInfo" => {"name" => "tasks", "version" => "0.1.0"}}
-        }
-      },
-      body
-    )
+    text = assert_tool_success create_project("Newsletter launch"), id: 2
 
     assert_equal ["Newsletter launch"], projects.select_map(:name)
 
@@ -43,7 +22,7 @@ class CreateProjectTest < IntegrationTest
   def test_a_blank_name_is_refused
     response = create_project("  ")
 
-    assert_tool_error "Name can't be blank.", response
+    assert_tool_error "Name can't be blank.", response, id: 2
     assert_empty projects.select_map(:name)
   end
 
@@ -54,7 +33,7 @@ class CreateProjectTest < IntegrationTest
 
     assert_tool_error(
       'A project named "newsletter LAUNCH" already exists. Call list_projects to find its id.',
-      response
+      response, id: 2
     )
     assert_equal ["Newsletter launch"], projects.select_map(:name)
   end
@@ -63,23 +42,5 @@ class CreateProjectTest < IntegrationTest
 
   def create_project(name)
     call_tool("create_project", id: 2, arguments: {name:})
-  end
-
-  def assert_tool_error(text, response)
-    assert_equal "200", response.code
-    assert_equal "application/json", response["content-type"]
-    assert_equal(
-      {
-        "jsonrpc" => "2.0",
-        "id" => 2,
-        "result" => {
-          "resultType" => "complete",
-          "content" => [{"type" => "text", "text" => text}],
-          "isError" => true,
-          "_meta" => {"io.modelcontextprotocol/serverInfo" => {"name" => "tasks", "version" => "0.1.0"}}
-        }
-      },
-      JSON.parse(response.body)
-    )
   end
 end

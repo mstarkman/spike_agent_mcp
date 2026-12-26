@@ -8,6 +8,12 @@ class TaskServer::ProjectsStore
     @projects.reverse(:id).limit(50).all
   end
 
+  def find(id:)
+    @projects.first!(id:)
+  rescue Sequel::NoMatchingRow
+    raise TaskServer::ToolError, "No project with id #{id}. Call list_projects to see valid ids."
+  end
+
   def create(name:)
     @projects.returning.insert(name:).first
   rescue Sequel::CheckConstraintViolation

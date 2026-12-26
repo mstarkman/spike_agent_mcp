@@ -8,7 +8,23 @@ class TaskServer::TasksStore
     @tasks.all
   end
 
-  def create(title:, due_on: nil)
-    @tasks.returning.insert(title:, due_on:).first
+  def find(id:)
+    @tasks.first!(id:)
+  rescue Sequel::NoMatchingRow
+    raise TaskServer::ToolError, "No task with id #{id}. Call list_tasks to see valid ids."
+  end
+
+  def create(title:, due_on: nil, project_id: nil, parent_id: nil)
+    project_id = find(id: parent_id)[:project_id] if parent_id
+
+    @tasks.returning.insert(title:, due_on:, project_id:, parent_id:).first
+  rescue Sequel::CheckConstraintViolation => e
+    message = if /due_on/.match?(e.message)
+      "due_on must be a real date like 2027-01-05."
+    else
+      "Title can't be blank."
+    end
+
+    raise TaskServer::ToolError, message
   end
 end

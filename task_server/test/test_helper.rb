@@ -59,8 +59,55 @@ class IntegrationTest < Minitest::Test
     })
   end
 
-  def projects
+  # Checks everything except text, which it returns.
+  def assert_tool_success(response, id:)
+    body = assert_tool_result(response)
+    text = body.dig("result", "content", 0)&.delete("text")
+    assert_equal tool_result(id:, content: {"type" => "text"}, is_error: false), body
+    text
+  end
+
+  def assert_tool_error(text, response, id:)
+    body = assert_tool_result(response)
+    # Checked first, so a wrong message fails with just the message.
+    assert_equal text, body.dig("result", "content", 0, "text")
+    assert_equal tool_result(id:, content: {"type" => "text", "text" => text}, is_error: true), body
+  end
+
+  # The test database is shared by the whole run. Tasks go first because they
+  # point at projects.
+  def clear_test_database
+    tasks.delete
+    projects.delete
+  end
+
+  def projects = database[:projects]
+
+  def tasks = database[:tasks]
+
+  private
+
+  def database
     IntegrationTest.port # loads the app, which defines TaskServer
-    TaskServer::Database.test_db[:projects]
+    TaskServer::Database.test_db
+  end
+
+  def assert_tool_result(response)
+    assert_equal "200", response.code
+    assert_equal "application/json", response["content-type"]
+    JSON.parse(response.body)
+  end
+
+  def tool_result(id:, content:, is_error:)
+    {
+      "jsonrpc" => "2.0",
+      "id" => id,
+      "result" => {
+        "resultType" => "complete",
+        "content" => [content],
+        "isError" => is_error,
+        "_meta" => {"io.modelcontextprotocol/serverInfo" => {"name" => "tasks", "version" => "0.1.0"}}
+      }
+    }
   end
 end
