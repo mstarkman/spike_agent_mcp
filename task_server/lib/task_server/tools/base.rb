@@ -45,12 +45,4 @@ class TaskServer::Tools::Base
       end
     end
   end
-
-  def tool_name
-    raise NotImplementedError, "Must specify a tool_name"
-  end
-
-  def tool_description
-    raise NotImplementedError, "Must specify a tool_name"
-  end
 end
