@@ -25,6 +25,10 @@ class TaskServer::Request
     @json[:id]
   end
 
+  def params
+    @json[:params]
+  end
+
   def validate
     raise TaskServer::InvalidMethodError unless VALID_METHODS.include?(requested_method)
   end

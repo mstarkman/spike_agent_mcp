@@ -15,7 +15,12 @@ class IntegrationTest < Minitest::Test
   def self.port
     @@port ||= begin
       app = Rack::Builder.parse_file(File.expand_path("../config.ru", __dir__))
-      server = Puma::Server.new(app, nil, log_writer: Puma::LogWriter.stdio)
+      # Puma prints only the error message, so print the backtrace too.
+      show_error = ->(e) {
+        warn e.full_message
+        [500, {}, []]
+      }
+      server = Puma::Server.new(app, nil, log_writer: Puma::LogWriter.stdio, lowlevel_error_handler: show_error)
       port = server.add_tcp_listener(HOST, 0).addr[1]
       server.run
       Minitest.after_run { server.stop(true) }

@@ -8,4 +8,10 @@ class TaskServer::Tools::CreateProjectTool < TaskServer::Tools::Base
     properties: {name: {type: "string"}},
     additionalProperties: false
   })
+
+  def call(**arguments)
+    name = arguments[:name]
+
+    @projects_store.create(name:)
+  end
 end

@@ -1,6 +1,8 @@
 class TaskServer::Tools::Base
   class << self
-    def tool_name(name)
+    def tool_name(name = nil)
+      return @name if name.nil?
+
       @name = name
     end
 
@@ -44,5 +46,18 @@ class TaskServer::Tools::Base
         end
       end
     end
+
+    def call(projects_store:, tasks_store:, **arguments)
+      new(projects_store:, tasks_store:).call(**arguments)
+    end
+  end
+
+  def initialize(projects_store:, tasks_store:)
+    @projects_store = projects_store
+    @tasks_store = tasks_store
+  end
+
+  def call(**arguments)
+    raise NotImplementedError, "You must implement the #call method"
   end
 end

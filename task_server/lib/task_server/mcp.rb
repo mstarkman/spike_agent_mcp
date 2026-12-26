@@ -7,7 +7,7 @@ class TaskServer::Mcp
   def handle(body:)
     request = TaskServer::Request.load(body:)
     request.validate
-    result = handle_method(method: request.requested_method)
+    result = handle_method(method: request.requested_method, params: request.params)
     TaskServer::Response.success(request:, result:)
   rescue TaskServer::Error => e
     TaskServer::Response.error(request:, e:)
@@ -20,17 +20,19 @@ class TaskServer::Mcp
   def tasks_store = @tasks_store ||= TaskServer::TasksStore.new(db:)
   def projects_store = @projects_store ||= TaskServer::ProjectsStore.new(db:)
 
-  def handle_method(method:)
+  def handle_method(method:, params:)
     case method
     when "server/discover"
       handle_server_discover
     when "tools/list"
       handle_tools_list
+    when "tools/call"
+      handle_tools_call(params:)
     end
   end
 
   def handle_server_discover
-    complete_result({
+    cacheable_result({
       supportedVersions: ["2026-07-28"],
       capabilities: {"tools" => {}}
     })
@@ -50,16 +52,42 @@ class TaskServer::Mcp
   end
 
   def handle_tools_list
-    complete_result({
+    cacheable_result({
       tools: tools.map(&:metadata)
+    })
+  end
+
+  def handle_tools_call(params:)
+    tool = tools.find { |t| t.tool_name == params[:name] }
+    content_text = tool.call(projects_store:, tasks_store:, **params[:arguments])
+
+    complete_result({
+      content: [{
+        type: "text",
+        text: JSON.generate(content_text)
+      }],
+      isError: false
+    })
+  rescue TaskServer::ToolError => e
+    complete_result({
+      content: [{
+        type: "text",
+        text: e.message
+      }],
+      isError: true
+    })
+  end
+
+  def cacheable_result(details = {})
+    complete_result(details).merge({
+      ttlMs: 0,
+      cacheScope: "private"
     })
   end
 
   def complete_result(details = {})
     {
       resultType: "complete",
-      ttlMs: 0,
-      cacheScope: "private",
       _meta: {"io.modelcontextprotocol/serverInfo" => {"name" => "tasks", "version" => "0.1.0"}}
     }.merge(details)
   end
