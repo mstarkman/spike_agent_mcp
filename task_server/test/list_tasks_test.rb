@@ -2,7 +2,8 @@ require_relative "test_helper"
 require "date"
 require "json"
 
-# The exchange in docs/wire-messages.md#list_tasks, and the table under it
+# The exchange in docs/wire-messages.md#list_tasks and the table under it, plus
+# its tool errors
 class ListTasksTest < IntegrationTest
   def setup
     clear_test_database
@@ -136,7 +137,43 @@ class ListTasksTest < IntegrationTest
     assert_equal (0..49).map { |n| "Task #{n}" }, titles
   end
 
+  # Arguments the tool refuses
+
+  def test_a_status_the_tool_does_not_have_is_refused
+    assert_refused 'status must be open, done or all, not "banana".', status: "banana"
+  end
+
+  def test_an_empty_status_is_refused
+    assert_refused 'status must be open, done or all, not "".', status: ""
+  end
+
+  def test_a_status_that_is_not_a_string_is_refused
+    assert_refused "status must be a string.", status: 5
+  end
+
+  def test_a_null_status_is_refused
+    assert_refused "status must be a string.", status: nil
+  end
+
+  %i[id project_id parent_id].each do |name|
+    define_method("test_a_#{name}_that_is_not_an_integer_is_refused") do
+      assert_refused "#{name} must be an integer.", name => "1"
+    end
+
+    define_method("test_a_null_#{name}_is_refused") do
+      assert_refused "#{name} must be an integer.", name => nil
+    end
+  end
+
+  def test_an_argument_the_tool_does_not_have_is_refused
+    assert_refused "Unknown argument: due. list_tasks takes status, id, project_id, parent_id.", due: "2027-01-05"
+  end
+
   private
+
+  def assert_refused(text, **arguments)
+    assert_tool_error text, call_tool("list_tasks", id: 6, arguments:), id: 6
+  end
 
   def list_tasks(**arguments)
     JSON.parse(assert_tool_success(call_tool("list_tasks", id: 6, arguments:), id: 6))
