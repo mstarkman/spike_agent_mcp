@@ -4,8 +4,21 @@ class TaskServer::TasksStore
     @tasks = @db[:tasks]
   end
 
-  def all
-    @tasks.all
+  def all(status: "open", **filters)
+    tasks = @tasks.where(filters)
+
+    tasks = case status
+    when "open" then tasks.where(completed_at: nil)
+    when "done" then tasks.exclude(completed_at: nil)
+    when "all" then tasks
+    else raise TaskServer::ToolError, %(status must be open, done or all, not "#{status}".)
+    end
+
+    query = tasks.order(Sequel.asc(:due_on, nulls: :last), :id).limit(50)
+
+    # pp query.sql
+
+    query.all
   end
 
   def find(id:)

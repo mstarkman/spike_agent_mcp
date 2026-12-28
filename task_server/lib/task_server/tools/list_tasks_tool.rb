@@ -12,4 +12,8 @@ class TaskServer::Tools::ListTasksTool < TaskServer::Tools::Base
     },
     additionalProperties: false
   })
+
+  def call(**arguments)
+    @tasks_store.all(**arguments)
+  end
 end
