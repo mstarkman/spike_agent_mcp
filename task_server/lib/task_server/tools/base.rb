@@ -25,7 +25,9 @@ class TaskServer::Tools::Base
       @destructive_hint = false
     end
 
-    def input_schema(schema)
+    def input_schema(schema = nil)
+      return @input_schema if schema.nil?
+
       @input_schema = schema
     end
 
