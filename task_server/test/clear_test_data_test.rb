@@ -36,6 +36,15 @@ class ClearTestDataTest < IntegrationTest
     assert_cleared call_tool("clear_test_data", id: 9)
   end
 
+  def test_any_argument_is_refused_and_nothing_is_deleted
+    tasks.insert(title: "Learn MCP")
+
+    response = call_tool("clear_test_data", id: 9, arguments: {id: 1})
+
+    assert_tool_error "Unknown argument: id. clear_test_data takes no arguments.", response, id: 9
+    assert_equal ["Learn MCP"], tasks.select_map(:title)
+  end
+
   private
 
   # The text is JSON, so the quotes are part of it.

@@ -46,6 +46,9 @@ class TaskServer::Request
     raise TaskServer::MissingMethodError if requested_method.nil?
     raise TaskServer::MethodNotStringError unless requested_method.is_a?(String)
 
+    raise TaskServer::InvalidParamsError, "Invalid params: 'params' must be an object" unless object_or_missing?(@json[:params])
+    raise TaskServer::InvalidParamsError, "Invalid params: '_meta' must be an object" unless object_or_missing?(params[:_meta])
+
     raise TaskServer::HeaderMismatchError, "Mcp-Method is nil but the body says \"#{requested_method}\"" if @headers[:method].nil?
     raise TaskServer::HeaderMismatchError, "Mcp-Method is \"#{@headers[:method]}\" but the body says \"#{requested_method}\"" unless @headers[:method] == requested_method
 
@@ -79,9 +82,7 @@ class TaskServer::Request
     raise TaskServer::InvalidMethodError unless VALID_METHODS.include?(requested_method)
     raise TaskServer::InvalidCursorError, "Invalid cursor" if params.has_key?(:cursor)
 
-    arguments = params[:arguments]
-
-    unless arguments.nil? || arguments.is_a?(Hash)
+    unless object_or_missing?(params[:arguments])
       raise TaskServer::InvalidArgumentsError, "Invalid params for tools/call: 'arguments' must be an object"
     end
   end
@@ -96,6 +97,10 @@ class TaskServer::Request
     return false unless @json[:jsonrpc] == "2.0"
 
     true
+  end
+
+  def object_or_missing?(value)
+    value.nil? || value.is_a?(Hash)
   end
 
   def missing_meta_fields

@@ -67,7 +67,8 @@ class TaskServer::Tools::Base
 
       arguments.each do |name, value|
         unless properties.key?(name)
-          raise TaskServer::ToolError, "Unknown argument: #{name}. #{@name} takes #{properties.keys.join(", ")}."
+          takes = properties.empty? ? "no arguments" : properties.keys.join(", ")
+          raise TaskServer::ToolError, "Unknown argument: #{name}. #{@name} takes #{takes}."
         end
 
         type, label = TYPES.fetch(properties[name][:type])

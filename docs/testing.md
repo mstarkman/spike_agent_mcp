@@ -1,293 +1,41 @@
-# Testing the server and the agent
+# Testing the agent
 
-Part of [spike_agent_mcp](../README.md). See also the [task server](task-server.md) and the [agent](task-agent.md).
+Part of [spike_agent_mcp](../README.md). See also the [agent design](task-agent.md). To test the server, use the [server's test guide](task-server.md#test-everything-step-by-step).
 
-There are four kinds of tests. The first three check your Ruby, which is predictable. The last one checks the model, which isn’t.
+The agent isn’t built yet, so this is a plan. There are two things to test, and they need different tests:
 
-| Test | What it checks | Command | Needs |
+| What | Is it predictable? | How to test it | Costs money? |
 | --- | --- | --- | --- |
-| [Task store](#task-store-tests) | Saving, completing and deleting tasks | `bundle exec ruby test/task_store_test.rb` in `task_server` | Nothing |
-| [Protocol](#protocol-tests) | Headers, versions, replies and errors | `bundle exec ruby test/mcp_by_hand_test.rb` in `task_server` | Nothing |
-| [Agent loop](#agent-loop-tests) | The loop, with a fake model | `bundle exec ruby test/agent_test.rb` in `task_agent` | Nothing |
-| [Comparing models](#comparing-models) | Whether a real model does the job | `op run --env-file=.env -- bundle exec ruby agent.rb --test` in `task_agent` | Task server running, API key, API credit |
+| [The loop](#testing-the-loop): your Ruby code | Yes | Minitest, with scripted replies in place of Claude | No |
+| [The model](#comparing-models): what Claude decides to do | No | Eight real requests, run several times and scored | Yes |
 
-## Task store tests
+Both use the real task server through `/mcp-test`, so they never touch your real tasks. Start it first with `just dev-server`.
 
-Each test gets its own empty database in memory. This is `task_server/test/task_store_test.rb`:
+## Testing the loop
 
-```ruby
-require "minitest/autorun"
-require_relative "../lib/task_store"
+These are integration tests, like the server’s. The real agent talks to the real task server, and each test checks what ended up in the test database.
 
-Sequel.extension :migration
-
-class TaskStoreTest < Minitest::Test
-  def setup
-    db = Sequel.sqlite # in memory, new for every test
-    Sequel::Migrator.run(db, File.expand_path("../db/migrations", __dir__))
-    @store = TaskStore.new(db)
-  end
-
-  def test_completed_tasks_leave_the_open_list
-    task = @store.create(title: "Write the agent loop", due_on: "2027-01-05")
-    @store.complete(task[:id])
-    assert_empty @store.list
-    assert_equal 1, @store.list(status: "done").size
-  end
-
-  def test_list_can_find_one_task_by_id
-    @store.create(title: "Other")
-    task = @store.create(title: "This one")
-    assert_equal ["This one"], @store.list(id: task[:id]).map { |found| found[:title] }
-  end
-
-  def test_delete_removes_one_task_and_returns_it
-    keep = @store.create(title: "Keep me")
-    gone = @store.create(title: "Delete me")
-    assert_equal "Delete me", @store.delete(gone[:id])[:title]
-    assert_equal [keep[:id]], @store.list(status: "all").map { |task| task[:id] }
-    assert_raises(TaskStore::NotFound) { @store.delete(gone[:id]) }
-  end
-
-  def test_delete_refuses_a_task_with_subtasks
-    parent = @store.create(title: "Parent")
-    child = @store.create(title: "Child", parent_id: parent[:id])
-    assert_raises(TaskStore::Invalid) { @store.delete(parent[:id]) }
-    assert_equal 2, @store.list.size
-    @store.delete(child[:id])
-    @store.delete(parent[:id])
-    assert_empty @store.list
-  end
-
-  def test_rejects_dates_that_do_not_exist
-    assert_raises(TaskStore::Invalid) { @store.create(title: "x", due_on: "2027-02-30") }
-  end
-end
-```
-
-## Protocol tests
-
-These call the hand-written handler directly, with a fake store. `send_request` builds a correct request, and each test breaks one part of it. This is `task_server/test/mcp_by_hand_test.rb`:
+Only Claude is replaced. You can’t make a real model ask for a delete on cue, so a small local web server stands in for its API and sends back replies you wrote in advance. It also keeps every request it gets, so a test can check what the agent sent. The agent can’t tell the difference, because the `anthropic` gem lets you change the address it calls:
 
 ```ruby
-require "json"
-require "minitest/autorun"
-require_relative "../lib/mcp_by_hand"
-
-# Checks the protocol rules. No web server and no database.
-class McpByHandTest < Minitest::Test
-  FakeStore = Struct.new(:projects) do
-    def list_projects = projects
-    def delete(_id) = raise(TaskStore::NotFound, "No task with id 9.")
-  end
-
-  def setup = @server = McpByHand.new(FakeStore.new([{ id: 1, name: "Launch" }]))
-
-  # Sends a correct request. Pass a header or meta to break one part of it.
-  def send_request(method, params = {}, meta: {}, **headers)
-    meta = { "io.modelcontextprotocol/protocolVersion" => McpByHand::VERSION,
-             "io.modelcontextprotocol/clientCapabilities" => {} }.merge(meta).compact
-    headers = { version: McpByHand::VERSION, method: method, name: params[:name] }.merge(headers)
-    body = { jsonrpc: "2.0", id: 7, method: method, params: params.merge(_meta: meta) }
-    @server.handle(JSON.generate(body), **headers)
-  end
-
-  def assert_error(status, code, reply)
-    assert_equal [status, code], [reply[0], reply[1].dig(:error, :code)]
-  end
-
-  def test_discover_lists_the_version_and_tools_support
-    status, reply = send_request("server/discover")
-    assert_equal 200, status
-    assert_equal ["2026-07-28"], reply[:result][:supportedVersions]
-    assert_equal({ tools: {} }, reply[:result][:capabilities])
-  end
-
-  def test_every_result_is_marked_complete
-    [send_request("tools/list"), send_request("tools/call", { name: "list_projects" })].each do |_, reply|
-      assert_equal "complete", reply[:result][:resultType]
-      assert_equal 7, reply[:id]
-    end
-  end
-
-  def test_the_tool_list_has_hints_and_caching_fields
-    result = send_request("tools/list")[1][:result]
-    assert_equal 6, result[:tools].size
-    assert result[:tools].all? { |tool| tool[:annotations] }
-    assert result.key?(:ttlMs)
-    assert result.key?(:cacheScope)
-  end
-
-  def test_headers_must_match_the_body
-    assert_error 400, -32020, send_request("tools/list", method: "tools/call")
-    assert_error 400, -32020, send_request("tools/list", method: nil)
-    assert_error 400, -32020, send_request("tools/list", version: nil)
-    assert_error 400, -32020, send_request("tools/list", version: "2025-11-25")
-    assert_error 400, -32020, send_request("tools/call", { name: "delete_task" }, name: "list_tasks")
-  end
-
-  def test_an_encoded_name_header_is_decoded
-    status, = send_request("tools/call", { name: "list_projects" }, name: "=?base64?#{["list_projects"].pack("m0")}?=")
-    assert_equal 200, status
-  end
-
-  def test_other_versions_are_refused_with_a_list_of_good_ones
-    reply = send_request("tools/list", version: "1900-01-01",
-                                       meta: { "io.modelcontextprotocol/protocolVersion" => "1900-01-01" })
-    assert_error 400, -32022, reply
-    assert_equal({ supported: ["2026-07-28"], requested: "1900-01-01" }, reply[1][:error][:data])
-  end
-
-  def test_required_meta_fields
-    assert_error 400, -32602, send_request("tools/list", meta: { "io.modelcontextprotocol/clientCapabilities" => nil })
-    assert_error 400, -32602, send_request("tools/list", meta: { "io.modelcontextprotocol/protocolVersion" => nil })
-  end
-
-  def test_the_old_handshake_is_refused_and_names_the_version
-    body = JSON.generate(jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25" })
-    status, reply = @server.handle(body, version: nil, method: nil, name: nil)
-    assert_equal 400, status
-    assert_includes reply[:error][:message], "2026-07-28"
-  end
-
-  def test_unknown_methods_and_bad_json
-    assert_error 404, -32601, send_request("ping")
-    assert_error 400, -32700, @server.handle("{oops", version: nil, method: nil, name: nil)
-    assert_error 400, -32600, @server.handle("[]", version: nil, method: nil, name: nil)
-  end
-
-  def test_a_tool_that_fails_is_a_result_but_an_unknown_tool_is_an_error
-    status, reply = send_request("tools/call", { name: "delete_task", arguments: { id: 9 } })
-    assert_equal [200, true], [status, reply[:result][:isError]]
-    assert_error 200, -32602, send_request("tools/call", { name: "clear_test_data" })
-  end
-end
+Anthropic::Client.new(base_url: scripted_claude_url, api_key: "not-a-real-key")
 ```
 
-## Agent loop tests
+Every test starts by calling `clear_test_data`. These rules must always hold:
 
-A fake model plays back scripted replies, so these are free and give the same result every time. There are seven:
+| Rule | Claude’s scripted reply | What to check |
+| --- | --- | --- |
+| Every tool call gets an answer | Two `create_task` calls in one reply | Both tasks exist, and the next request to Claude has both results |
+| A refused call never reaches the server | `delete_task`, and you answer “n” | The task is still there, and Claude is sent your reason |
+| A tool that only adds runs without asking | `create_task` | The task exists, and no approval prompt was shown |
+| The approval prompt shows which task it’s about | `complete_task` | The prompt has the task’s title |
+| Auto mode never asks | `delete_task`, with `--auto` | The task is gone, and no approval prompt was shown |
+| Claude can’t clear the test data | `clear_test_data` | The tasks are still there |
+| The loop stops at the step limit | A tool call, every time | It stops after 10 requests with an error |
+| It remembers the last request | Two ordinary replies | The second request to Claude includes the first |
+| A failed request is forgotten | A reply that was cut off, then an ordinary one | The second request to Claude doesn’t include the first |
 
-- Every tool call gets an answer.
-- A refused call never reaches the server.
-- A tool that isn’t destructive runs without asking.
-- The approval prompt shows which task it’s about.
-- The loop stops at the step limit.
-- The second request includes the first one.
-- A failed request is dropped from the conversation.
-
-This is `task_agent/test/agent_test.rb`:
-
-```ruby
-require "minitest/autorun"
-require "stringio"
-require_relative "../lib/agent"
-require_relative "../lib/approval"
-
-class AgentTest < Minitest::Test
-  Block = Struct.new(:type, :id, :name, :input, :text, keyword_init: true)
-  Usage = Struct.new(:input_tokens, :output_tokens)
-  Reply = Struct.new(:stop_reason, :content, :usage)
-
-  # Stands in for Claude: plays back replies and keeps what it was sent.
-  class FakeModel
-    attr_reader :sent
-
-    def initialize(*replies)
-      @replies = replies
-      @sent = []
-    end
-
-    def messages = self
-
-    def create(**request)
-      @sent << Marshal.load(Marshal.dump(request[:messages]))
-      @replies.size > 1 ? @replies.shift : @replies.first
-    end
-  end
-
-  class FakeTools
-    attr_reader :calls
-
-    def initialize(destructive: true) = @destructive = destructive
-    def definitions = []
-    def destructive?(_name) = @destructive
-    def describe(_input) = '"Buy milk"'
-
-    def call(*args)
-      (@calls ||= []) << args
-      ["ok", false]
-    end
-  end
-
-  Refuse = Struct.new(:reason) do
-    def reset = nil
-    def refusal(*) = reason
-  end
-
-  def reply(stop, *blocks) = Reply.new(stop, blocks, Usage.new(1, 1))
-  def tool_call(id) = Block.new(type: :tool_use, id: id, name: "create_task", input: { title: id })
-
-  def agent(model, tools, reason = nil)
-    Agent.new(model: model, tools: tools, approval: Refuse.new(reason), log: StringIO.new)
-  end
-
-  def test_every_tool_call_gets_an_answer
-    model = FakeModel.new(reply(:tool_use, tool_call("a"), tool_call("b")), reply(:end_turn, Block.new(type: :text, text: "Done")))
-    assert_equal "Done", agent(model, FakeTools.new).handle("goal")
-    assert_equal %w[a b], model.sent.last.last[:content].map { |result| result[:tool_use_id] }
-  end
-
-  def test_a_refused_call_never_reaches_the_server
-    tools = FakeTools.new
-    model = FakeModel.new(reply(:tool_use, tool_call("a")), reply(:end_turn))
-    agent(model, tools, "too big").handle("goal")
-    assert_nil tools.calls
-    assert_equal "too big", model.sent.last.last[:content].first[:content]
-  end
-
-  def test_a_safe_tool_runs_without_asking
-    tools = FakeTools.new(destructive: false)
-    model = FakeModel.new(reply(:tool_use, tool_call("a")), reply(:end_turn))
-    agent(model, tools, "would refuse").handle("goal")
-    assert_equal 1, tools.calls.size
-  end
-
-  def test_the_prompt_shows_which_task
-    model = FakeModel.new(reply(:tool_use, tool_call("a")), reply(:end_turn))
-    bot = Agent.new(model: model, tools: FakeTools.new, approval: Approval.new, log: StringIO.new)
-    $stdin = StringIO.new("y\n")
-    shown, = capture_io { bot.handle("goal") }
-    assert_includes shown, "Buy milk"
-  ensure
-    $stdin = STDIN
-  end
-
-  def test_it_stops_at_the_step_limit
-    model = FakeModel.new(reply(:tool_use, tool_call("a")))
-    error = assert_raises(RuntimeError) { agent(model, FakeTools.new).handle("goal") }
-    assert_includes error.message, "10 steps"
-    assert_equal 10, model.sent.size
-  end
-
-  def test_it_remembers_the_last_request
-    done = reply(:end_turn, Block.new(type: :text, text: "Done"))
-    model = FakeModel.new(done)
-    bot = agent(model, FakeTools.new)
-    bot.handle("first")
-    bot.handle("second")
-    assert_equal %w[first second], model.sent.last.select { |m| m[:role] == :user }.map { |m| m[:content] }
-  end
-
-  def test_a_failed_request_is_forgotten
-    model = FakeModel.new(reply(:max_tokens), reply(:end_turn))
-    bot = agent(model, FakeTools.new)
-    assert_raises(RuntimeError) { bot.handle("first") }
-    bot.handle("second")
-    assert_equal 1, model.sent.last.size
-  end
-end
-```
+They go in `task_agent/test/agent_test.rb`. Write each one just before the code it covers, following the agent’s [build order](task-agent.md#build-order).
 
 ## Comparing models
 
@@ -405,6 +153,8 @@ When the agent gets something wrong in real use, add that request as a new case.
 **Done when** your current model passes all eight cases, and you’ve used the report to decide for or against a second model.
 
 ## The full code
+
+This is the only copy until you build the agent. Once these files exist in `task_agent/lib`, delete this section, so there’s only one version to keep up to date.
 
 ### lib/test_cases.rb
 

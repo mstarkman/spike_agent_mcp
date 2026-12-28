@@ -47,4 +47,10 @@ class ListProjectsTest < IntegrationTest
     assert_equal "Project 50", names.first
     assert_equal "Project 1", names.last # Project 0, the oldest, is left out
   end
+
+  def test_any_argument_is_refused
+    response = call_tool("list_projects", id: 3, arguments: {name: "Newsletter launch"})
+
+    assert_tool_error "Unknown argument: name. list_projects takes no arguments.", response, id: 3
+  end
 end

@@ -186,6 +186,20 @@ class JsonRpcErrorsTest < IntegrationTest
       message: "Invalid params for tools/call: 'arguments' must be an object"
   end
 
+  {"a_list" => [1], "a_string" => "hello", "a_number" => 5, "false" => false}.each do |name, value|
+    define_method("test_params_that_are_#{name}_are_refused") do
+      response = post(JSON.generate(jsonrpc: "2.0", id: 29, method: "tools/list", params: value), method: "tools/list")
+
+      assert_error response, id: 29, status: 400, code: -32602, message: "Invalid params: 'params' must be an object"
+    end
+
+    define_method("test_a_meta_that_is_#{name}_is_refused") do
+      response = rpc("tools/list", id: 29, meta: value)
+
+      assert_error response, id: 29, status: 400, code: -32602, message: "Invalid params: '_meta' must be an object"
+    end
+  end
+
   # -32602: unknown tool
 
   def test_an_unknown_tool_is_refused
@@ -225,6 +239,13 @@ class JsonRpcErrorsTest < IntegrationTest
     response = rpc("tools/list", id: 50, jsonrpc: "1.0", headers: {"Mcp-Method" => nil})
 
     assert_error response, id: 50, status: 400, code: -32600, message: "Expected one request with an id."
+  end
+
+  # The headers can't be compared with params that aren't an object.
+  def test_the_shape_of_params_is_checked_before_headers
+    response = post(JSON.generate(jsonrpc: "2.0", id: 50, method: "tools/list", params: [1]))
+
+    assert_error response, id: 50, status: 400, code: -32602, message: "Invalid params: 'params' must be an object"
   end
 
   def test_headers_are_checked_before_meta

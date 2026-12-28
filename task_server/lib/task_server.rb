@@ -32,6 +32,11 @@ module TaskServer
     def code = -32602
   end
 
+  class InvalidParamsError < ParseError
+    def status = 400
+    def code = -32602
+  end
+
   class InternalError < ParseError
     def status = 500
     def code = -32603

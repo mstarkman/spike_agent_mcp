@@ -124,7 +124,7 @@ Ruby fills in today’s date, because the model doesn’t know it. When the agen
 | `lib/approval.rb` | Asks you about a destructive call, or says yes in auto mode |
 | `lib/test_mode.rb` | Runs the model comparison and prints the scores |
 | `lib/test_cases.rb` | The requests to try and what must be true afterward |
-| `test/agent_test.rb` | Tests the loop with a fake model, for free |
+| `test/agent_test.rb` | Tests the loop against the real task server, with scripted replies in place of Claude |
 
 There are two loops. The outer one is you and the agent. The inner one is the agent and its tools.
 
@@ -164,7 +164,7 @@ puts "Auto mode: destructive tools will run without asking." if auto
 
 With no arguments the agent asks what you want. `--auto` does the same but never stops for approval. `--test` runs the model comparison instead. Leave the `test_mode` line and the `if testing` block out until you build that part.
 
-`Agent` gets its model and tools handed to it, so the tests can pass in fake ones.
+`Agent` gets its model handed to it, so the tests can pass in a client that calls a scripted stand-in for Claude.
 
 ### The outer loop: asking you
 
@@ -447,7 +447,7 @@ op run --env-file=.env -- bundle exec ruby agent.rb --auto # never asks
 bundle exec ruby test/agent_test.rb
 ```
 
-The tests use a fake model, so they need no key.
+The tests use scripted replies in place of Claude, so they need no key. They do need the task server running.
 
 ### Pick a model
 
@@ -474,9 +474,9 @@ Start once `check.rb` works. Each step ends with something you can run.
 
 ## Testing it
 
-[Testing](testing.md) covers this in full, with all the code:
+[Testing](testing.md) covers both parts:
 
-- **[The loop](testing.md#agent-loop-tests)** gets Minitest tests with a fake model, so they’re free.
+- **[The loop](testing.md#testing-the-loop)** gets integration tests against the real task server. Only Claude is replaced, so they’re free.
 - **[The model](testing.md#comparing-models)** gets a quality test: `agent.rb --test` runs eight requests through each model you name and prints a scorecard.
 
 ## Phase 2: skills
