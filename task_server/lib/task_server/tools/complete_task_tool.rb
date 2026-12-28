@@ -8,4 +8,8 @@ class TaskServer::Tools::CompleteTaskTool < TaskServer::Tools::Base
     properties: {id: {type: "integer"}},
     additionalProperties: false
   })
+
+  def call(**arguments)
+    @tasks_store.complete(id: arguments[:id])
+  end
 end

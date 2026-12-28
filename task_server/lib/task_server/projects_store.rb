@@ -21,4 +21,10 @@ class TaskServer::ProjectsStore
   rescue Sequel::UniqueConstraintViolation
     raise TaskServer::ToolError, %(A project named "#{name}" already exists. Call list_projects to find its id.)
   end
+
+  # Also makes new ids start at 1 again, like TasksStore#clear.
+  def clear
+    @projects.delete
+    @db[:sqlite_sequence].where(name: "projects").delete
+  end
 end

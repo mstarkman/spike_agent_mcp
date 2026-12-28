@@ -7,4 +7,12 @@ class TaskServer::Tools::ClearTestDataTool < TaskServer::Tools::Base
     type: "object",
     additionalProperties: false
   })
+
+  # Tasks go first because they point at projects.
+  def call(**arguments)
+    @tasks_store.clear
+    @projects_store.clear
+
+    "Cleared."
+  end
 end

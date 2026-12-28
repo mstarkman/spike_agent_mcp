@@ -8,4 +8,8 @@ class TaskServer::Tools::DeleteTaskTool < TaskServer::Tools::Base
     properties: {id: {type: "integer"}},
     additionalProperties: false
   })
+
+  def call(**arguments)
+    @tasks_store.delete(id: arguments[:id])
+  end
 end

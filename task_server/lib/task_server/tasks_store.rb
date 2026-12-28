@@ -40,4 +40,27 @@ class TaskServer::TasksStore
 
     raise TaskServer::ToolError, message
   end
+
+  # A task that's already done keeps its original completed_at.
+  def complete(id:)
+    @tasks.where(id:, completed_at: nil).update(completed_at: Time.now)
+
+    find(id:)
+  end
+
+  def delete(id:)
+    task = find(id:)
+    @tasks.where(id:).delete
+
+    task
+  rescue Sequel::ForeignKeyConstraintViolation
+    raise TaskServer::ToolError, "Task #{id} has subtasks. Delete those first."
+  end
+
+  # SQLite keeps the last id it used in sqlite_sequence. Deleting that row makes
+  # new ids start at 1 again.
+  def clear
+    @tasks.delete
+    @db[:sqlite_sequence].where(name: "tasks").delete
+  end
 end
