@@ -29,22 +29,32 @@ class TaskServer::Response
   def error(e:)
     case e
     when TaskServer::ParseError
-      build_error_response(status: 400, code: -32700, message: "Parse error")
+      build_error_response(status: e.status, code: e.code, message: e.message)
     when TaskServer::InvalidMethodError
       build_error_response(status: 404, code: -32601, message: "Method not found: #{@request.requested_method}")
+    when TaskServer::MissingMethodError
+      build_error_response(status: 400, code: -32600, message: "Expected one request with an id.")
+    when TaskServer::MethodNotStringError
+      build_error_response(status: 400, code: -32600, message: "Expected one request with an id.")
+    when TaskServer::HeaderMismatchError
+      build_error_response(status: 400, code: -32020, message: "Header mismatch: #{e.message}. This server speaks MCP 2026-07-28 only.")
+    when TaskServer::UnsupportedVersionError
+      build_error_response(status: 400, code: -32022, message: "Unsupported protocol version", data: {
+        supported: ["2026-07-28"],
+        requested: @request.meta[:"io.modelcontextprotocol/protocolVersion"]
+      })
+    when TaskServer::InvalidToolName
+      build_error_response(status: 200, code: -32602, message: "Unknown tool: #{@request.params[:name]}")
     else
       raise e
     end
   end
 
-  def build_error_response(status:, code:, message:)
+  def build_error_response(status:, code:, message:, data: nil)
     [
       status,
       wrapper.merge({
-        error: {
-          code:,
-          message:
-        }
+        error: {code:, message:, data:}.compact
       })
     ]
   end

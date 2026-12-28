@@ -19,11 +19,14 @@ class CreateProjectTest < IntegrationTest
     assert_match(/\A\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4}\z/, project["created_at"])
   end
 
-  def test_a_blank_name_is_refused
-    response = create_project("  ")
+  # Values the tool refuses
 
-    assert_tool_error "Name can't be blank.", response, id: 2
-    assert_empty projects.select_map(:name)
+  def test_an_empty_name_is_refused
+    assert_refused "Name can't be blank.", name: ""
+  end
+
+  def test_a_name_of_only_spaces_is_refused
+    assert_refused "Name can't be blank.", name: "  "
   end
 
   def test_a_name_that_differs_only_by_case_is_refused
@@ -38,7 +41,38 @@ class CreateProjectTest < IntegrationTest
     assert_equal ["Newsletter launch"], projects.select_map(:name)
   end
 
+  # Arguments that don't fit the inputSchema
+
+  def test_a_missing_name_is_refused
+    assert_refused "Missing required argument: name."
+  end
+
+  def test_missing_arguments_are_treated_as_empty
+    response = call_tool("create_project", id: 2)
+
+    assert_tool_error "Missing required argument: name.", response, id: 2
+    assert_empty projects.all
+  end
+
+  def test_a_name_that_is_not_a_string_is_refused
+    assert_refused "name must be a string.", name: 5
+  end
+
+  def test_a_null_name_is_refused
+    assert_refused "name must be a string.", name: nil
+  end
+
+  def test_an_argument_the_tool_does_not_have_is_refused
+    assert_refused "Unknown argument: title. create_project takes name.",
+      name: "Newsletter launch", title: "Newsletter launch"
+  end
+
   private
+
+  def assert_refused(text, **arguments)
+    assert_tool_error text, call_tool("create_project", id: 2, arguments:), id: 2
+    assert_empty projects.all
+  end
 
   def create_project(name)
     call_tool("create_project", id: 2, arguments: {name:})

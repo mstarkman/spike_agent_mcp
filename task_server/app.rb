@@ -14,7 +14,13 @@ class App < Roda
     r.halt [405, {"allow" => "POST"}, []] unless r.post?
 
     r.is(%w[mcp mcp-test]) do |path|
-      mcp_responder = (path == "mcp") ? TaskServer::Mcp.new : TaskServer::Mcp.new(test: true)
+      headers = {
+        protocol_version: env["HTTP_MCP_PROTOCOL_VERSION"],
+        method: env["HTTP_MCP_METHOD"],
+        name: env["HTTP_MCP_NAME"]
+      }
+
+      mcp_responder = (path == "mcp") ? TaskServer::Mcp.new(headers:) : TaskServer::Mcp.new(test: true, headers:)
       status, body = mcp_responder.handle(body: r.body.read)
       response.status = status
       body

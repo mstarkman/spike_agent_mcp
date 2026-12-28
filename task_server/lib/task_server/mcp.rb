@@ -1,16 +1,22 @@
 class TaskServer::Mcp
-  def initialize(test: false)
+  attr_reader :headers
+
+  def initialize(test: false, headers: {})
     @test = test
     @db = test ? TaskServer::Database.test_db : TaskServer::Database.db
+    @headers = headers
   end
 
   def handle(body:)
-    request = TaskServer::Request.load(body:)
+    request = TaskServer::Request.load(body:, headers:)
     request.validate
     result = handle_method(method: request.requested_method, params: request.params)
     TaskServer::Response.success(request:, result:)
   rescue TaskServer::Error => e
     TaskServer::Response.error(request:, e:)
+  rescue => e
+    warn e.full_message
+    TaskServer::Response.error(request:, e: TaskServer::InternalError.new("Internal error"))
   end
 
   private
@@ -59,6 +65,9 @@ class TaskServer::Mcp
 
   def handle_tools_call(params:)
     tool = tools.find { |t| t.tool_name == params[:name] }
+
+    raise TaskServer::InvalidToolName if tool.nil?
+
     content_text = tool.call(projects_store:, tasks_store:, **params[:arguments])
 
     complete_result({
