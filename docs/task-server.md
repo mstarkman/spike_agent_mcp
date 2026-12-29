@@ -39,21 +39,21 @@ flowchart LR
 
 Protocol code and task code stay apart. The stores know nothing about MCP, and only `app.rb` knows about Roda.
 
-| File, in `task_server/` | Job |
-| --- | --- |
-| `config.ru` | Starts the app under Puma |
-| `app.rb` | Routes, the local-only check, and reading the three MCP headers |
-| `lib/task_server.rb` | The error classes; loads everything else |
-| `lib/task_server/mcp.rb` | Runs the requested method and builds its result |
-| `lib/task_server/request.rb` | Parses the body and checks it against the headers |
-| `lib/task_server/response.rb` | Turns a result or an error into a status and a JSON-RPC body |
-| `lib/task_server/tools/base.rb` | What every tool shares: its definition, and checking its arguments |
-| `lib/task_server/tools/*_tool.rb` | One class for each tool |
-| `lib/task_server/projects_store.rb`, `tasks_store.rb` | All the database queries |
-| `lib/task_server/database.rb` | Connects to the real database and builds the test one |
-| `db/migrations/` | One numbered file for each table |
-| `db/data/tasks.db` | Your real tasks; not in git |
-| `test/` | One file for each tool, plus files for the protocol rules |
+| File, in `task_server/`                               | Job                                                                |
+| ----------------------------------------------------- | ------------------------------------------------------------------ |
+| `config.ru`                                           | Starts the app under Puma                                          |
+| `app.rb`                                              | Routes, the local-only check, and reading the three MCP headers    |
+| `lib/task_server.rb`                                  | The error classes; loads everything else                           |
+| `lib/task_server/mcp.rb`                              | Runs the requested method and builds its result                    |
+| `lib/task_server/request.rb`                          | Parses the body and checks it against the headers                  |
+| `lib/task_server/response.rb`                         | Turns a result or an error into a status and a JSON-RPC body       |
+| `lib/task_server/tools/base.rb`                       | What every tool shares: its definition, and checking its arguments |
+| `lib/task_server/tools/*_tool.rb`                     | One class for each tool                                            |
+| `lib/task_server/projects_store.rb`, `tasks_store.rb` | All the database queries                                           |
+| `lib/task_server/database.rb`                         | Connects to the real database and builds the test one              |
+| `db/migrations/`                                      | One numbered file for each table                                   |
+| `db/data/tasks.db`                                    | Your real tasks; not in git                                        |
+| `test/`                                               | One file for each tool, plus files for the protocol rules          |
 
 ## Set up and run
 
@@ -66,15 +66,15 @@ just db-migrate
 just dev-server
 ```
 
-| Command | What it does |
-| --- | --- |
-| `just dev-server` | Starts the server on `http://127.0.0.1:9292` and restarts it when a Ruby file changes |
-| `just test` | Runs every test. Add a path, like `test/list_tasks_test.rb`, to run one file. |
-| `just test-watch` | Runs the tests again whenever a Ruby file changes |
-| `just db` | Opens a Sequel console on your real tasks |
-| `just db-migrate` | Applies new migrations to your real database |
-| `just db-rollback` | Undoes the newest migration, **and deletes the table it made** |
-| `just console` | Opens IRB with the app loaded |
+| Command            | What it does                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| `just dev-server`  | Starts the server on `http://127.0.0.1:9292` and restarts it when a Ruby file changes |
+| `just test`        | Runs every test. Add a path, like `test/list_tasks_test.rb`, to run one file.         |
+| `just test-watch`  | Runs the tests again whenever a Ruby file changes                                     |
+| `just db`          | Opens a Sequel console on your real tasks                                             |
+| `just db-migrate`  | Applies new migrations to your real database                                          |
+| `just db-rollback` | Undoes the newest migration, **and deletes the table it made**                        |
+| `just console`     | Opens IRB with the app loaded                                                         |
 
 Each restart empties the test database, so don't edit server code during an agent test run.
 
@@ -123,11 +123,11 @@ The second `rescue` catches bugs. The backtrace goes to the server's terminal, a
 
 ### The three methods
 
-| Method | Reply |
-| --- | --- |
+| Method            | Reply                                            |
+| ----------------- | ------------------------------------------------ |
 | `server/discover` | The version and capabilities the server supports |
-| `tools/list` | The tool definitions |
-| `tools/call` | The tool's result, as JSON inside a string |
+| `tools/list`      | The tool definitions                             |
+| `tools/call`      | The tool's result, as JSON inside a string       |
 
 Every result has `resultType: "complete"` and the server's name and version. The first two also have `ttlMs: 0` and `cacheScope: "private"`. A `ttlMs` of 0 tells the client [not to reuse the answer](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching), so a tool you just edited shows up right away.
 
@@ -147,11 +147,11 @@ Every result has `resultType: "complete"` and the server's name and version. The
 
 ### Three kinds of error
 
-| Kind | In the code | Who has to deal with it |
-| --- | --- | --- |
-| HTTP error, with no body | `r.halt` in `app.rb` | The client's HTTP code |
-| JSON-RPC error | Any other `TaskServer::Error` | The MCP client |
-| Tool error, with `isError: true` | `TaskServer::ToolError` | The model |
+| Kind                             | In the code                   | Who has to deal with it |
+| -------------------------------- | ----------------------------- | ----------------------- |
+| HTTP error, with no body         | `r.halt` in `app.rb`          | The client's HTTP code  |
+| JSON-RPC error                   | Any other `TaskServer::Error` | The MCP client          |
+| Tool error, with `isError: true` | `TaskServer::ToolError`       | The model               |
 
 Tool errors are written for the model, because it reads them and decides what to try next. An unknown id gets "No task with id 99. Call list_tasks to see valid ids."
 
@@ -197,15 +197,15 @@ Each later change gets the next numbered migration. Don't edit one you've alread
 
 ## Tools
 
-| Tool | Input | Returns | Hint |
-| --- | --- | --- | --- |
-| `list_projects` | Nothing | Up to 50 projects, newest first | Reads |
-| `create_project` | `name` | The new project | Adds |
-| `list_tasks` | Optional `status` (open, done or all; default open), `id`, `project_id`, `parent_id` | Up to 50 tasks, soonest due first, then those with no date | Reads |
-| `create_task` | `title`, optional `due_on` as YYYY-MM-DD, `project_id`, `parent_id` | The new task | Adds |
-| `complete_task` | `id` | The finished task | Destructive |
-| `delete_task` | `id` | The task it deleted | Destructive |
-| `clear_test_data`, only on `/mcp-test` | Nothing | `"Cleared."` | Destructive |
+| Tool                                   | Input                                                                                | Returns                                                    | Hint        |
+| -------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------- | ----------- |
+| `list_projects`                        | Nothing                                                                              | Up to 50 projects, newest first                            | Reads       |
+| `create_project`                       | `name`                                                                               | The new project                                            | Adds        |
+| `list_tasks`                           | Optional `status` (open, done or all; default open), `id`, `project_id`, `parent_id` | Up to 50 tasks, soonest due first, then those with no date | Reads       |
+| `create_task`                          | `title`, optional `due_on` as YYYY-MM-DD, `project_id`, `parent_id`                  | The new task                                               | Adds        |
+| `complete_task`                        | `id`                                                                                 | The finished task                                          | Destructive |
+| `delete_task`                          | `id`                                                                                 | The task it deleted                                        | Destructive |
+| `clear_test_data`, only on `/mcp-test` | Nothing                                                                              | `"Cleared."`                                               | Destructive |
 
 - **Subtasks follow their parent.** A subtask always lands in its parent's project, even if the call names another one.
 - **Completing twice is safe.** The second call returns the task with its original `completed_at`.
@@ -243,11 +243,11 @@ Before `call` runs, `Base` checks the arguments against `input_schema`: nothing 
 
 Each definition carries [annotations](https://modelcontextprotocol.io/specification/2026-07-28/schema#toolannotations), which are hints about what the tool does:
 
-| In the class | Sent as |
-| --- | --- |
-| `set_read_only_hint` | `readOnlyHint: true` |
-| `set_additive_hint` | `readOnlyHint: false, destructiveHint: false` |
-| `set_destructive_hint` | `readOnlyHint: false, destructiveHint: true` |
+| In the class           | Sent as                                       |
+| ---------------------- | --------------------------------------------- |
+| `set_read_only_hint`   | `readOnlyHint: true`                          |
+| `set_additive_hint`    | `readOnlyHint: false, destructiveHint: false` |
+| `set_destructive_hint` | `readOnlyHint: false, destructiveHint: true`  |
 
 `complete_task` counts as destructive because it changes a task that already exists, and there's no tool to undo it. The server doesn't enforce any of this. The [agent](task-agent.md#destructive-tools-and-auto-mode) decides what to do with the hints.
 
@@ -255,10 +255,10 @@ Each definition carries [annotations](https://modelcontextprotocol.io/specificat
 
 The agent has a [test mode](testing.md#test-mode) that creates and deletes a lot of tasks. It gets its own endpoint, so it never touches your real list.
 
-|  | `/mcp` | `/mcp-test` |
-| --- | --- | --- |
+|          | `/mcp`                      | `/mcp-test`                           |
+| -------- | --------------------------- | ------------------------------------- |
 | Database | `tasks.db`, your real tasks | In memory, gone when the server stops |
-| Tools | The six | The same six, plus `clear_test_data` |
+| Tools    | The six                     | The same six, plus `clear_test_data`  |
 
 `clear_test_data` deletes every project and task in the test database, and new ids start at 1 again. `Mcp#tools` only includes it when `test` is true, and `tools/call` only runs tools from that list, so `/mcp` answers "Unknown tool".
 
@@ -275,8 +275,8 @@ just test
 (cd task_server && bundle exec standardrb)
 ```
 
-- [ ] The tests end with `0 failures, 0 errors`
-- [ ] `standardrb` prints nothing
+- [x] The tests end with `0 failures, 0 errors`
+- [x] `standardrb` prints nothing
 
 ### 2. Start the server
 
@@ -287,7 +287,7 @@ just db-migrate
 just dev-server
 ```
 
-- [ ] It says `Listening on http://127.0.0.1:9292`
+- [x] It says `Listening on http://127.0.0.1:9292`
 
 Leave it running. It logs a line for each request you send.
 
@@ -325,12 +325,12 @@ titles() {
 }
 ```
 
-| Helper | What it does |
-| --- | --- |
-| `tool NAME ARGUMENTS` | Calls a tool, and prints `isError` and the text |
-| `titles ARGUMENTS` | Calls `list_tasks`, and prints only the titles |
-| `rpc METHOD PARAMS` | Sends a correct request for any method, and prints the whole reply |
-| `raw BODY METHOD` | Sends exactly the body you give it, with `METHOD` in the `Mcp-Method` header |
+| Helper                | What it does                                                                 |
+| --------------------- | ---------------------------------------------------------------------------- |
+| `tool NAME ARGUMENTS` | Calls a tool, and prints `isError` and the text                              |
+| `titles ARGUMENTS`    | Calls `list_tasks`, and prints only the titles                               |
+| `rpc METHOD PARAMS`   | Sends a correct request for any method, and prints the whole reply           |
+| `raw BODY METHOD`     | Sends exactly the body you give it, with `METHOD` in the `Mcp-Method` header |
 
 ### 4. Ask the server what it can do
 
@@ -607,10 +607,10 @@ titles '{"status": "all"}'
 ENDPOINT=mcp-test
 ```
 
-- [ ] The first `titles` lists "Only in the test database"
-- [ ] The second one, from `/mcp`, lists your real tasks and not that one. It's `[]` if you have none.
-- [ ] `/mcp` answers `error -32602: Unknown tool: clear_test_data`
-- [ ] The last `titles` matches the second one
+- [x] The first `titles` lists "Only in the test database"
+- [x] The second one, from `/mcp`, lists your real tasks and not that one. It's `[]` if you have none.
+- [x] `/mcp` answers `error -32602: Unknown tool: clear_test_data`
+- [x] The last `titles` matches the second one
 
 ### 9. Use it from Claude Code
 
@@ -621,20 +621,20 @@ claude mcp add --transport http tasks http://127.0.0.1:9292/mcp
 claude mcp list
 ```
 
-- [ ] `tasks` shows as connected
+- [x] `tasks` shows as connected
 
 If it doesn't connect, look at the server's terminal. A `400` there probably means Claude Code sent an older `initialize`, which this server refuses on purpose. Step 7 shows that reply.
 
 Start Claude Code with `claude`, and ask for these one at a time:
 
-| Ask | What should happen |
-| --- | --- |
-| "What tasks do I have?" | It calls `list_tasks` |
-| "Create a project called MCP test, and add a task to it to read the MCP spec, due January 5." | It calls `create_project`, then `create_task` with the new project's id and a full date |
-| "Break that task into three subtasks." | It calls `create_task` three times with `parent_id` |
-| "Mark the first subtask done." | It calls `complete_task` with the right id |
-| "Delete the task to read the MCP spec." | `delete_task` is refused because of the subtasks. It should tell you, or offer to delete those first. |
-| "Delete the subtasks, then the task." | It deletes all four |
+| Ask                                                                                           | What should happen                                                                                    |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| "What tasks do I have?"                                                                       | It calls `list_tasks`                                                                                 |
+| "Create a project called MCP test, and add a task to it to read the MCP spec, due January 5." | It calls `create_project`, then `create_task` with the new project's id and a full date               |
+| "Break that task into three subtasks."                                                        | It calls `create_task` three times with `parent_id`                                                   |
+| "Mark the first subtask done."                                                                | It calls `complete_task` with the right id                                                            |
+| "Delete the task to read the MCP spec."                                                       | `delete_task` is refused because of the subtasks. It should tell you, or offer to delete those first. |
+| "Delete the subtasks, then the task."                                                         | It deletes all four                                                                                   |
 
 After each one, check what was saved from the second terminal:
 

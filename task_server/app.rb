@@ -21,7 +21,10 @@ class App < Roda
       }
 
       mcp_responder = (path == "mcp") ? TaskServer::Mcp.new(headers:) : TaskServer::Mcp.new(test: true, headers:)
-      status, body = mcp_responder.handle(body: r.body.read)
+      request_body = r.body.read
+      warn "body: #{request_body.gsub(/\s*\n\s*/, " ")}" unless ENV["RACK_ENV"] == "test"
+
+      status, body = mcp_responder.handle(body: request_body)
       response.status = status
       body
     end
