@@ -74,9 +74,8 @@ Each app has its own `Gemfile`. They share no code and only talk over HTTP.
 ## Build order
 
 1. **[Task server](docs/task-server.md).** Built. Follow the [test guide](docs/task-server.md#test-everything-step-by-step) to try all of it, including from Claude Code.
-2. **[Agent](docs/task-agent.md#build-order).** Build the loop, then approval, then the prompt.
+2. **[Agent](docs/task-agent.md#build-order).** Build the loop, then approval, the prompt, and [skills](docs/task-agent.md#skills), starting with planning a newsletter issue.
 3. **[Model comparison](docs/testing.md#comparing-models).** Add test mode, so you can check whether a different model still does the job.
-4. **[Skills](docs/task-agent.md#phase-2-skills).** Teach the agent repeatable jobs, starting with planning a newsletter issue.
 
 ## What you need
 
