@@ -15,10 +15,10 @@ Both use the real task server through `/mcp-test`, so they never touch your real
 
 These are integration tests, like the server’s. The real agent talks to the real task server, and each test checks what ended up in the test database.
 
-Only Claude is replaced. You can’t make a real model ask for a delete on cue, so a small local web server stands in for its API and sends back replies you wrote in advance. It also keeps every request it gets, so a test can check what the agent sent. The agent can’t tell the difference, because the `anthropic` gem lets you change the address it calls:
+Only Claude is replaced. You can’t make a real model ask for a delete on cue, so a small local web server stands in for its API and sends back replies you wrote in advance. It also keeps every request it gets, so a test can check what the agent sent. The agent can’t tell the difference, because the `anthropic` gem reads the address to call from its environment:
 
 ```ruby
-Anthropic::Client.new(base_url: scripted_claude_url, api_key: "not-a-real-key")
+{ "ANTHROPIC_BASE_URL" => claude.url, "ANTHROPIC_API_KEY" => "not-a-real-key" }
 ```
 
 Every test starts by calling `clear_test_data`. These rules must always hold:
@@ -35,7 +35,7 @@ Every test starts by calling `clear_test_data`. These rules must always hold:
 | It remembers the last request | Two ordinary replies | The second request to Claude includes the first |
 | A failed request is forgotten | A reply that was cut off, then an ordinary one | The second request to Claude doesn’t include the first |
 
-They go in `task_agent/test/agent_test.rb`. Write each one just before the code it covers, following the agent’s [build order](task-agent.md#build-order).
+They go in `task_agent/test/agent_test.rb`. The full file is in [step 5](task-agent.md#step-5-test-the-loop) of the agent’s build order, and step 6 adds three more for skills.
 
 ## Comparing models
 
