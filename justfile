@@ -51,6 +51,11 @@ dev-server:
 test *files:
     bundle exec ruby -e 'files = ARGV.empty? ? Dir["test/**/*_test.rb"] : ARGV.dup; ARGV.clear; files.each { |file| require File.expand_path(file) }' {{files}}
 
+# Run the agent's tests. Needs dev-server running. Takes Minitest options: just test-agent -n /skill/
+[working-directory: 'task_agent']
+test-agent *args:
+    bundle exec ruby test/agent_test.rb {{args}}
+
 # Run the tests now, then again whenever a Ruby file changes. Takes a file, like test
 [working-directory: 'task_server']
 test-watch *files:
