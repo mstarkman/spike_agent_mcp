@@ -54,7 +54,7 @@ Check the result, not the wording. Two models can describe a plan differently an
 | Case | What must be true |
 | --- | --- |
 | Plans a new goal | One project, 3 to 8 tasks, all dated by the deadline |
-| Reuses a project | No second project, and no more than 8 tasks in total |
+| Reuses a project | No second project, and 5 to 10 tasks in total: the 2 it starts with plus 3 to 8 new ones |
 | Expands a task | 3 to 8 subtasks under that task, and nothing else added |
 | Admits a task is missing | Nothing is created |
 | Asks when it’s vague | Nothing is created, and the reply has a question |
@@ -194,7 +194,7 @@ TEST_CASES = [
     request: "Plan the newsletter launch by #{DEADLINE}",
     checks: {
       "still one project" => ->(after) { after.projects.size == 1 },
-      "no more than 8 tasks" => ->(after) { after.tasks.size <= 8 }
+      "5 to 10 tasks" => ->(after) { after.tasks.size.between?(5, 10) }
     }
   },
   {

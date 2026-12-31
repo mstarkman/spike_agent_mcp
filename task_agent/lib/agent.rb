@@ -37,14 +37,13 @@ class Agent
     inside them.
   TEXT
 
-  def initialize(tools:, approval:, model_id: DEFAULT_MODEL)
+  def initialize(tools:, approval:, log:, model_id: DEFAULT_MODEL)
     @client = Anthropic::Client.new
     @tools = tools
     @approval = approval
     @model_id = model_id
     @instructions = format(INSTRUCTIONS, Time.now.strftime("%A, %Y-%m-%d"))
-    @log = File.open("agent.log", "a")
-    @log.sync = true
+    @log = log
     @messages = []
   end
 

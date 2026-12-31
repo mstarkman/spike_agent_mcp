@@ -26,9 +26,15 @@ db-rollback:
 default:
     @just --list
 
+# Run the agent. Takes its options: just dev-agent --auto
 [working-directory: 'task_agent']
 dev-agent *args:
     op run --env-file=.env -- bundle exec ruby agent.rb {{args}}
+
+# Test the agent with various models.
+[working-directory: 'task_agent']
+dev-agent-test *args:
+    op run --env-file=.env -- bundle exec ruby agent.rb --test {{args}}
 
 # Run the agent, restarting on code or skill changes. Takes its options: just dev-agent --auto
 [working-directory: 'task_agent']
