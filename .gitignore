@@ -2,5 +2,7 @@
 !justfile
 !.lazy.lua
 
+task_agent/*.log
+
 task_server/db/data/*
 !task_server/db/data/.keep

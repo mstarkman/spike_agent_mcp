@@ -26,6 +26,15 @@ db-rollback:
 default:
     @just --list
 
+[working-directory: 'task_agent']
+dev-agent *args:
+    op run --env-file=.env -- bundle exec ruby agent.rb {{args}}
+
+# Run the agent, restarting on code or skill changes. Takes its options: just dev-agent --auto
+[working-directory: 'task_agent']
+dev-agent-watch *args:
+    watchexec --restart --exts rb,md --ignore 'test/**' -- op run --env-file=.env -- bundle exec ruby agent.rb {{args}}
+
 # Start the MCP server on http://127.0.0.1:9292, restarting on code changes
 [working-directory: 'task_server']
 dev-server:
