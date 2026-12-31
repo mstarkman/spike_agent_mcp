@@ -8,3 +8,5 @@ gem "anthropic", "~> 2.25"
 
 gem "mcp", "~> 1.15"
 gem "faraday", "~> 2.17"
+
+gem "minitest", "~> 6.1"
