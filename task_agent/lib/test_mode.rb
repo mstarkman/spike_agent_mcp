@@ -12,7 +12,20 @@ class TestMode
     "claude-haiku-5-5" => [0.10, 0.50]
   }.freeze
 
-  After = Struct.new(:projects, :tasks, :reply)
+  # What's true once a request is done. calls has every tool call, in order.
+  After = Struct.new(:projects, :tasks, :reply, :calls) do
+    def count(tool) = calls.count { |call| call[:tool] == tool }
+
+    def called?(tool) = count(tool) > 0
+
+    # Did it list something in an earlier step than its first change? Calls in
+    # the same step don't count, because it chose them all at once.
+    def looked_first?
+      look = calls.find { |call| call[:tool].start_with?("list_") }
+      change = calls.find { |call| call[:tool].start_with?("create_", "complete_", "delete_") }
+      change.nil? || (!look.nil? && look[:step] < change[:step])
+    end
+  end
 
   def initialize(new_agent, tools)
     @new_agent = new_agent
@@ -34,21 +47,24 @@ class TestMode
     @tools.call!("clear_test_data")
     test[:setup]&.call(@tools)
     log = StringIO.new
-    agent = @new_agent.call(approval: AlwaysYes.new, log: log, model_id: model_id)
+    agent = @new_agent.call(approval: test.fetch(:approval, AlwaysYes).new, log: log, model_id: model_id)
     started = Time.now
 
     begin
       reply = agent.handle(test[:request])
-      after = After.new(@tools.call!("list_projects"), @tools.call!("list_tasks", status: "all"), reply)
+      after = After.new(@tools.call!("list_projects"), @tools.call!("list_tasks", status: "all"), reply,
+        steps_in(log).select { |step| step[:tool] })
       failed = test[:checks].reject { |_, check| check.call(after) }.keys
     rescue => e
       failed = ["stopped with an error: #{e.message}"]
     end
 
-    steps = log.string.lines.map { |line| JSON.parse(line, symbolize_names: true) }
+    steps = steps_in(log)
     {model: model_id, case: test[:name], failed: failed, reply: reply,
      seconds: Time.now - started, cost: cost(model_id, steps), steps: steps}
   end
+
+  def steps_in(log) = log.string.lines.map { |line| JSON.parse(line, symbolize_names: true) }
 
   def cost(model_id, steps)
     input, output = PRICES[model_id]
