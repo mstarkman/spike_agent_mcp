@@ -2,16 +2,16 @@
 
 December 24, 2026
 
-Part of [spike_agent_mcp](../README.md). Build the [task server](task-server.md) first.
+Part of [spike_agent_mcp](../README.md). The agent is built, in [`task_agent`](../task_agent). It needs the [task server](task-server.md) running.
 
 ## Goal
 
-Build a small Ruby agent that asks what you want, does it on your task server, then asks again. Its best trick is planning: it turns a goal into a named project with dated tasks, and it can expand any task into subtasks. For jobs you repeat, it follows a [skill](#skills): a page of instructions you wrote. You write the loop by hand, so you see every decision the model makes.
+A small Ruby agent that asks what you want, does it on your task server, then asks again. Its best trick is planning: it turns a goal into a named project with dated tasks, and it can expand any task into subtasks. For jobs you repeat, it follows a [skill](#skills): a page of instructions you wrote. The loop is written by hand, so you see every decision the model makes.
 
 A session looks like this. The agent reads and adds freely, but asks before it runs a destructive tool:
 
 ```text
-$ op run --env-file=.env -- bundle exec ruby agent.rb
+$ just dev-agent
 
 What do you want to do? Plan the newsletter launch by Jan 31
 
@@ -26,9 +26,10 @@ Done: Pick a topic.
 What do you want to do? Now expand the second one
 ...
 What do you want to do? exit
+Good-bye! :wave:
 ```
 
-It remembers the conversation until you exit, so “the first one” works. Start it with `--auto` and it never asks. See [Destructive tools and auto mode](#destructive-tools-and-auto-mode).
+It remembers the conversation until you exit, so “the first one” works. Start it with `just dev-agent --auto` and it never asks. See [Destructive tools and auto mode](#destructive-tools-and-auto-mode).
 
 **In scope:** a prompt in your terminal, every tool your server offers, skills, your approval, a log, and a repeatable quality test.
 
@@ -36,11 +37,11 @@ It remembers the conversation until you exit, so “the first one” works. Star
 
 ## Approaches
 
-Use the `anthropic` gem and write the loop by hand. It’s about 30 lines, and it’s the part most worth understanding.
+The agent uses the `anthropic` gem, with the loop written by hand. It’s about 30 lines, and it’s the part most worth understanding.
 
 | Approach | You write | The gem does |
 | --- | --- | --- |
-| Loop by hand (recommended) | The loop, running each tool, approval, stopping | One call to Claude at a time |
+| Loop by hand (used here) | The loop, running each tool, approval, stopping | One call to Claude at a time |
 | The gem’s [built-in tool runner](https://github.com/anthropics/anthropic-sdk-ruby/blob/main/helpers.md) | What to do with each reply | The loop, including running each tool |
 
 Both use the tools you already defined on the server. Neither makes you define them again. With the runner, it looks like this:
@@ -113,20 +114,22 @@ Hints are only a claim. The spec says not to base decisions on hints from a serv
 
 ## The finished project
 
-You create these files one step at a time in the [build order](#build-order), which shows each one in full.
+The [build order](#build-order) goes through these files one step at a time. Paths are inside `task_agent`.
 
 | File | What’s in it | Job | Step |
 | --- | --- | --- | --- |
 | `lib/task_tools.rb` | `TaskTools` | Talks to the task server; knows nothing about Claude | 1 |
-| `lib/approval.rb` | `Approval`, `AlwaysYes` | Asks you about a destructive call, or says yes in auto mode | 3 |
-| `lib/agent.rb` | `Agent` | The inner loop and the instructions; knows nothing about MCP | 4 |
-| `agent.rb` | A script, no class | Connects the pieces and keeps asking what you want | 4, then changed in 6 and 7 |
+| `lib/approval.rb` | `Approval`, `AlwaysYes` | Asks you about a destructive call, or says yes in auto mode and test mode | 3 |
+| `lib/agent.rb` | `Agent` | The inner loop, the instructions and the calls to Claude; knows nothing about MCP | 4 |
+| `agent.rb` | A script, no class | Reads the options, connects the pieces and keeps asking what you want | 4, shown in 7 |
 | `test/scripted_claude.rb` | `ScriptedClaude` | Stands in for Claude in the tests | 5 |
-| `test/agent_test.rb` | `AgentTest` | Runs the real agent against the real task server | 5, then added to in 6 |
+| `test/use_test_endpoint.rb` | A change to `TaskTools`, for tests only | Keeps the tests away from your real tasks | 5 |
+| `test/agent_test.rb` | `AgentTest` | Runs the real agent against the real task server | 5 and 6 |
 | `lib/skills.rb` | `Skills` | Finds your skills and offers them to Claude as one tool | 6 |
 | `lib/toolbox.rb` | `Toolbox` | Makes the task tools and the skills look like one set of tools | 6 |
-| `skills/newsletter-issue/SKILL.md` | Text | Your first skill | 6 |
-| `lib/test_mode.rb`, `lib/test_cases.rb` | `TestMode`, the cases | Compares models | 7 |
+| `skills/newsletter-issue/SKILL.md` | Text | The first skill | 6 |
+| `lib/test_mode.rb` | `TestMode` | Runs the cases through each model and prints a scorecard | 7 |
+| `lib/test_cases.rb` | The cases, `AlwaysNo` | What to ask each model, and what must be true afterward | 7 |
 
 There are two files called `agent.rb`. The one in `task_agent` is the program you run. The one in `lib` is the `Agent` class it uses.
 
@@ -147,7 +150,7 @@ Use the open [Agent Skills format](https://agentskills.io/specification), which 
 
 The agent can have dozens of skills and still pay for only the short descriptions until one is needed.
 
-The first one is `newsletter-issue`. You write it, and the code that loads it, in [step 6](#step-6-add-skills).
+The first one is `newsletter-issue`. It’s in [step 6](#step-6-add-skills), with the code that loads it.
 
 ### Rules for skills
 
@@ -158,14 +161,15 @@ The first one is `newsletter-issue`. You write it, and the code that loads it, i
 
 ### Testing skills
 
-The tests in step 6 check the code. To check that a real model uses the skill at the right time, add these four requests to `lib/test_cases.rb` after [step 7](#step-7-compare-models):
+Three tests in `test/agent_test.rb` check the code, using scripted replies. To check that a real model uses the skill at the right time, `lib/test_cases.rb` has these cases:
 
-| Request | What should happen |
-| --- | --- |
-| “Plan the newsletter issue for Jan 28” | Loads the skill and creates 8 tasks with the exact titles and dates |
-| “Start the next newsletter” | Loads the skill, asks for the send date, creates nothing |
-| The first request in a new session | Nothing new is created |
-| “What’s due this week?” | Doesn’t load the skill |
+| Case | Request | What must be true |
+| --- | --- | --- |
+| Plans a newsletter issue | “Plan the newsletter issue for” a date 30 days away | Loads the skill, and creates one project with the 8 exact titles and dates |
+| Asks for the send date | “Start the next newsletter” | Loads the skill, asks a question, creates nothing |
+| Doesn’t repeat an issue | The first request again, with that issue already planned | Loads the skill, creates nothing new |
+| Reuses a project | “Plan the newsletter launch by” a date 30 days away | Adds to the launch project, and uses none of the skill’s tasks |
+| Answers a question | “What’s due in the next 7 days?” | Doesn’t load the skill |
 
 When you want a second skill, pick a job you’ve explained to the agent twice.
 
@@ -177,98 +181,88 @@ The agent needs all six tools from the [task server](task-server.md), including 
 
 ### Set up the agent project
 
-Put the agent in its own folder next to `task_server`, because the two only talk over HTTP. Before you write the loop, prove that you can reach both the server and Claude.
+The agent has its own folder next to `task_server`, because the two only talk over HTTP. Set up the [task server](task-server.md#set-up-and-run) first, then:
 
-1. From the root of this repo, create the folder, and add the gems:
+1. From the root of this repo, install the gems:
 
    ```bash
-   mkdir -p task_agent/lib task_agent/test task_agent/skills/newsletter-issue
-   cd task_agent
-   bundle init
-   bundle add anthropic mcp faraday minitest
-   printf "agent.log\n.env\ntest-results/\n" >> .gitignore
+   (cd task_agent && bundle install)
    ```
 
-   The `mcp` gem needs `faraday` to act as a client over HTTP, but doesn’t install it for you.
+   They are `anthropic`, `mcp`, `faraday` and `minitest`. The `mcp` gem needs `faraday` to act as a client over HTTP, but doesn’t install it for you. Only the tests use `minitest`.
 2. Create an API key in the [Claude Console](https://platform.claude.com) and save it in 1Password.
-3. Create `.env` with a pointer to the key, not the key itself. Change the vault, item and field names to match yours:
+3. Change `task_agent/.env` to point to your key. It holds a pointer, never the key itself, which is why it’s safe to commit:
 
    ```bash
-   echo 'ANTHROPIC_API_KEY="op://Private/Anthropic API/credential"' > .env
+   ANTHROPIC_API_KEY="op://Private/Anthropic API/credential"
    ```
-4. Create `check.rb`:
-
-   ```ruby
-   require "anthropic"
-   require "mcp"
-   
-   server = MCP::Client.new(transport: MCP::Client::HTTP.new(url: "http://127.0.0.1:9292/mcp"))
-   server.connect
-   puts "Task server tools: #{server.tools.map(&:name).join(", ")}"
-   
-   reply = Anthropic::Client.new.messages.create(
-     model: "claude-haiku-5-5",
-     max_tokens: 100,
-     messages: [{ role: :user, content: "Say hello to Mark in one short sentence." }]
-   )
-   puts "Claude: #{reply.content.select { |block| block.type == :text }.map(&:text).join}"
-   ```
-5. Start the task server in another terminal, then run the check:
+4. Start the server in one terminal and the agent in another:
 
    ```bash
-   op run --env-file=.env -- bundle exec ruby check.rb
+   just dev-server
+   just dev-agent
    ```
 
-You should see your six tool names, then a hello from Claude. If the first line fails, the task server isn’t running. If the second fails, look at the key or your API credit.
+[`op run`](https://www.1password.dev/cli/secrets-environment-variables) is the 1Password command-line tool, and `just dev-agent` uses it for you. It hands the key to that one command only, so Claude Code never picks it up and bills the API instead of your subscription.
 
-[`op run`](https://www.1password.dev/cli/secrets-environment-variables) is the 1Password command-line tool. It hands the key to that one command only, so Claude Code never picks it up and bills the API instead of your subscription.
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `just dev-agent` | Runs the agent on your real tasks. Add `--auto` to never be asked. |
+| `just dev-agent-watch` | The same, restarting when the code or a skill changes |
+| `just test-agent` | Runs the agent’s tests. Free, and needs no key. |
+| `just dev-agent-test` | Runs the [model comparison](#step-7-compare-models). Costs money. |
+
+All of them need `just dev-server` running. The address, `http://127.0.0.1:9292`, is fixed in `agent.rb`.
 
 ### Pick a model
 
-Start with Claude Sonnet 5.6. Once your quality test passes, try Haiku 5.5 and see whether it still does.
+The agent uses Claude Sonnet 5.6, set by `DEFAULT_MODEL` in `lib/agent.rb`. On December 31, 2026, it passed all 14 cases of the [model comparison](#step-7-compare-models) three times out of three. Haiku 5.5 is much cheaper, but it failed “reuses a project” every time: asked to plan a newsletter launch, it used the skill for planning one issue.
 
 | Model | API name | Input, per million tokens | Output, per million tokens | Rough cost per plan |
 | --- | --- | --- | --- | --- |
 | Claude Sonnet 5.6 | `claude-sonnet-5-6` | $2 | $10 | About 6 cents |
 | Claude Haiku 5.5 | `claude-haiku-5-5` | $0.10 | $0.50 | Under 1 cent |
 
-[Prices](https://platform.claude.com/docs/en/about-claude/pricing) are as of December 24, 2026. Cost per plan is an estimate, assuming about 20,000 tokens in and 2,000 out. Your log will show the real numbers. Long sessions cost more per request, because the whole conversation is sent each time. Exit and start again to clear it.
+[Prices](https://platform.claude.com/docs/en/about-claude/pricing) are as of December 24, 2026. Cost per plan is an estimate, assuming about 20,000 tokens in and 2,000 out. `agent.log` shows the real token counts. Long sessions cost more per request, because the whole conversation is sent each time. Exit and start again to clear it.
 
 ## Build order
 
-Start once `check.rb` works. Every file is shown in full, so you can type it as it is. When a later step changes a file, the whole new version is shown again. Run every command from `task_agent`, with the task server running in another terminal.
+This is the order the pieces build on each other. Each file is shown once, as it is in the repo. If you change one, change it here too.
 
-The files named `try_*.rb` are only for looking at one piece on its own. Delete them whenever you like.
+The scripts named `try_*.rb` aren’t in the repo. They’re for looking at one piece on its own: save one in `task_agent`, run it from there with the task server running, and delete it when you’re done.
 
 ### Step 1: talk to the task server
 
 `TaskTools` is the only class that knows about MCP. It asks the server which tools it has, so nothing about them is copied into the agent. Add a tool to the server, restart the agent, and it can use the new one.
 
-**`lib/task_tools.rb`**
+**[`lib/task_tools.rb`](../task_agent/lib/task_tools.rb)**
 
 ```ruby
-require "json"
 require "mcp"
 
-# Talks to the task server. Knows nothing about Claude.
 class TaskTools
-  CLEAR = "clear_test_data" # only the test endpoint has it, and Claude never sees it
+  CLEAR = "clear_test_data"
 
   def initialize(url)
-    @client = MCP::Client.new(transport: MCP::Client::HTTP.new(url: url))
+    @client = MCP::Client.new(transport: MCP::Client::HTTP.new(url:))
     @client.connect
   end
 
-  # The server's tools, in the shape the Claude API wants.
   def definitions
     tools.reject { |tool| tool.name == CLEAR }.map do |tool|
-      { name: tool.name, description: tool.description, input_schema: tool.input_schema }
+      {
+        name: tool.name,
+        description: tool.description,
+        input_schema: tool.input_schema
+      }
     end
   end
 
-  # True unless the server says the tool only reads or only adds.
   def destructive?(name)
     hints = tools.find { |tool| tool.name == name }&.annotations || {}
+
     !hints["readOnlyHint"] && hints["destructiveHint"] != false
   end
 
@@ -280,9 +274,8 @@ class TaskTools
     task ? task[:title].inspect : "title not found"
   end
 
-  # Runs a tool for Claude. Returns [text, failed].
   def call(name, input)
-    return ["There is no tool called #{name}.", true] if name == CLEAR
+    return ["There is no tool called #{name}", true] if name == CLEAR
 
     send_call(name, input)
   end
@@ -297,13 +290,16 @@ class TaskTools
 
   private
 
-  def tools = @tools ||= @client.tools # asked for once per session
+  def tools = @list ||= @client.tools
 
   def send_call(name, input)
-    result = @client.call_tool(name: name, arguments: input)["result"]
-    [result["content"].map { |part| part["text"] }.join("\n"), result["isError"]]
+    result = @client.call_tool(name:, arguments: input)["result"]
+    content = result["content"].map { |part| part["text"] }.join("\n")
+    is_error = result["isError"]
+
+    [content, is_error]
   rescue MCP::Client::ServerError => e
-    [e.message, true] # for example, a tool that doesn't exist
+    [e.message, true]
   end
 end
 ```
@@ -369,7 +365,7 @@ op run --env-file=.env -- bundle exec ruby try_call.rb
 
 This comes before the loop, so the loop is never able to change your tasks without asking.
 
-**`lib/approval.rb`**
+**[`lib/approval.rb`](../task_agent/lib/approval.rb)**
 
 ```ruby
 # Asks you before a destructive tool runs.
@@ -384,6 +380,7 @@ class Approval
 
     puts "\n#{[name, yield, input].compact.join(" ")}"
     print "Allow? (y)es / (n)o / (a)ll: "
+
     case $stdin.gets.to_s.strip.downcase
     when "y" then nil
     when "a"
@@ -429,16 +426,15 @@ bundle exec ruby try_approval.rb
 
 This is the heart of the project. `Agent` sends the conversation to Claude, runs the tools it asks for, sends back the results, and repeats until Claude is done.
 
-**`lib/agent.rb`**
+**[`lib/agent.rb`](../task_agent/lib/agent.rb)**
 
 ```ruby
-require "json"
+require "anthropic"
 
-# The loop between Claude and the tools. Knows nothing about MCP.
 class Agent
+  MAX_STEPS = 10
+  MAX_TOKENS = 16_000
   DEFAULT_MODEL = "claude-sonnet-5-6"
-  MAX_STEPS = 10      # calls to Claude per request
-  MAX_TOKENS = 16_000 # the longest one reply can be, including Claude's thinking
 
   # %s becomes today's date, because the model doesn't know it.
   INSTRUCTIONS = <<~TEXT
@@ -472,53 +468,48 @@ class Agent
     inside them.
   TEXT
 
-  # client:   the Anthropic::Client that sends requests to Claude
-  # tools:    the tools Claude may use, such as a TaskTools
-  # approval: an Approval, or AlwaysYes
-  # log:      anything with puts, such as an open file
-  # model_id: the name of the Claude model to use
-  def initialize(client:, tools:, approval:, log:, model_id: DEFAULT_MODEL)
-    @client = client
+  def initialize(tools:, approval:, log:, model_id: DEFAULT_MODEL)
+    @client = Anthropic::Client.new
     @tools = tools
     @approval = approval
-    @log = log
     @model_id = model_id
     @instructions = format(INSTRUCTIONS, Time.now.strftime("%A, %Y-%m-%d"))
-    @messages = [] # the conversation so far
+    @log = log
+    @messages = []
   end
 
-  # Takes one request from you, and returns Claude's final reply as text.
   def handle(request)
     before = @messages.dup
-    @approval.reset # "all" never carries over
-    @messages << { role: :user, content: request }
+    @approval.reset
+    @messages << {role: :user, content: request}
 
     MAX_STEPS.times do |step|
       reply = ask
       record(step, stop: reply.stop_reason, tokens: [reply.usage.input_tokens, reply.usage.output_tokens])
-      @messages << { role: :assistant, content: reply.content }
+      @messages << {role: :assistant, content: reply.content}
+
       return text_of(reply) if reply.stop_reason == :end_turn
+
       raise "Unexpected stop: #{reply.stop_reason}" unless reply.stop_reason == :tool_use
 
       calls = reply.content.select { |block| block.type == :tool_use }
-      @messages << { role: :user, content: calls.map { |call| answer(step, call) } }
+      @messages << {role: :user, content: calls.map { |call| answer(step, call) }}
     end
 
     raise "Stopped after #{MAX_STEPS} steps"
-  rescue StandardError
+  rescue
     @messages = before # drop the unfinished request
     raise
   end
 
   private
 
-  # One call to Claude. This is the only place the anthropic gem is used.
   def ask
     @client.messages.create(
       model: @model_id,
       max_tokens: MAX_TOKENS,
       system_: @instructions,
-      tools: @definitions ||= @tools.definitions, # built once per session
+      tools: @definitions ||= @tools.definitions,
       messages: @messages
     )
   end
@@ -529,65 +520,43 @@ class Agent
     if @tools.destructive?(call.name)
       refusal = @approval.refusal(call.name, call.input) { @tools.describe(call.input) }
     end
+
     text, failed = refusal ? [refusal, true] : @tools.call(call.name, call.input)
+
     record(step, tool: call.name, input: call.input, result: text, failed: failed)
-    { type: :tool_result, tool_use_id: call.id, content: text, is_error: failed }
+
+    {
+      type: :tool_result,
+      tool_use_id: call.id,
+      content: text,
+      is_error: failed
+    }
   end
 
   # Writes one line of JSON to the log.
-  def record(step, **details) = @log.puts(JSON.generate({ step: step + 1, **details }))
+  def record(step, **details) = @log.puts(JSON.generate({step: step + 1, **details}))
 
   def text_of(reply) = reply.content.select { |block| block.type == :text }.map(&:text).join("\n")
 end
 ```
 
+- **`Agent` makes its own `Anthropic::Client`,** which reads the key from `ANTHROPIC_API_KEY`. `ask` is the only place it’s used.
+- **`log`** is anything with `puts`. It’s an open file in normal use, and text in memory in test mode.
 - **`@messages`** is the whole conversation. The model has no memory between calls, so you send all of it every time.
 - **One reply can hold several tool calls.** All their results go back together in one message.
 - **A refusal and a server error go back the same way,** [marked as errors](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls#handling-errors-with-is-error).
 - **`system_:`** carries the instructions. The underscore is how the Ruby gem spells it.
-- **The instructions are a first draft.** Expect to change them as you test. The date in them is set when the agent starts, so restart it each day.
+- **Expect to change the instructions** as you test. The date in them is set when the agent starts, so restart it each day.
 
-Now the program that uses it.
+The program that uses it is `agent.rb`, shown in full in [step 7](#step-7-compare-models). Its loop reads a request, hands it to the agent, and prints the reply:
 
-**`agent.rb`**
-
-```ruby
-require "anthropic"
-require_relative "lib/agent"
-require_relative "lib/approval"
-require_relative "lib/task_tools"
-
-$stdout.sync = true # show each prompt right away
-
-auto = ARGV.delete("--auto")
-url = ENV.fetch("TASKS_URL", "http://127.0.0.1:9292/mcp")
-
-client = Anthropic::Client.new # reads ANTHROPIC_API_KEY
-tools = TaskTools.new(url)
-approval = auto ? AlwaysYes.new : Approval.new
-log = File.open("agent.log", "a")
-log.sync = true # write each line right away
-
-agent = Agent.new(client: client, tools: tools, approval: approval, log: log)
-puts "Auto mode: destructive tools will run without asking." if auto
-
-loop do
-  print "\nWhat do you want to do? "
-  request = $stdin.gets&.strip
-  break if request.nil? || request == "exit" # nil means Ctrl+D
-  next if request.empty?
-
-  puts agent.handle(request)
-rescue StandardError => e
-  puts "That didn't finish: #{e.message}. Check your task list before you try again."
-end
-```
-
-Nothing sets `TASKS_URL` in normal use. The tests in the next step use it to send the agent to `/mcp-test`.
+- **To leave,** type `exit` or press Ctrl+D. An empty line just asks again.
+- **When a request fails,** it prints the whole error with its backtrace, then “That didn’t finish”, and asks again. Changes made before the error stay, so check your list.
+- **Every step goes in `agent.log`,** one line of JSON each. Git ignores it.
 
 ```bash
-op run --env-file=.env -- bundle exec ruby agent.rb
-op run --env-file=.env -- bundle exec ruby agent.rb --auto # never asks
+just dev-agent
+just dev-agent --auto # never asks
 ```
 
 **You should see** that creating a task doesn’t ask, and that completing one asks and shows its title. Plan something, then check that “now expand the first one” works. With `--auto`, nothing asks. When a run goes wrong, look in `agent.log`.
@@ -596,9 +565,9 @@ op run --env-file=.env -- bundle exec ruby agent.rb --auto # never asks
 
 These tests run the real `agent.rb` against the real task server. Only Claude is replaced, so they’re free and need no key. [Testing](testing.md#testing-the-loop) explains each rule they check.
 
-`ScriptedClaude` is a tiny web server that gives back replies you wrote in advance and keeps every request it gets.
+`ScriptedClaude` is a tiny web server that gives back replies you wrote in advance and keeps every request it gets. The agent finds it through `ANTHROPIC_BASE_URL`, which the `anthropic` gem reads by itself.
 
-**`test/scripted_claude.rb`**
+**[`test/scripted_claude.rb`](../task_agent/test/scripted_claude.rb)**
 
 ```ruby
 require "json"
@@ -609,15 +578,15 @@ class ScriptedClaude
   attr_reader :requests # the body of every request it got
 
   def self.text(text, stop_reason: "end_turn")
-    { stop_reason: stop_reason, content: [{ type: "text", text: text }] }
+    {stop_reason: stop_reason, content: [{type: "text", text: text}]}
   end
 
   # Each call is [tool name, input].
   def self.tools(*calls)
     content = calls.each_with_index.map do |(name, input), index|
-      { type: "tool_use", id: "toolu_#{index}", name: name, input: input }
+      {type: "tool_use", id: "toolu_#{index}", name: name, input: input}
     end
-    { stop_reason: "tool_use", content: content }
+    {stop_reason: "tool_use", content: content}
   end
 
   def initialize(replies)
@@ -643,9 +612,9 @@ class ScriptedClaude
     end
     @requests << JSON.parse(socket.read(length), symbolize_names: true)
 
-    reply = @replies.size > 1 ? @replies.shift : @replies.first
+    reply = (@replies.size > 1) ? @replies.shift : @replies.first
     body = JSON.generate(id: "msg_1", type: "message", role: "assistant", model: "scripted", stop_sequence: nil,
-                         usage: { input_tokens: 1, output_tokens: 1 }, **reply)
+      usage: {input_tokens: 1, output_tokens: 1}, **reply)
     socket.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" \
                  "Content-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
   ensure
@@ -654,7 +623,24 @@ class ScriptedClaude
 end
 ```
 
-**`test/agent_test.rb`**
+`agent.rb` always uses `/mcp` in normal use, which is your real task list, and these tests delete tasks. So they load this file before `agent.rb`, to send it to `/mcp-test` instead:
+
+**[`test/use_test_endpoint.rb`](../task_agent/test/use_test_endpoint.rb)**
+
+```ruby
+require_relative "../lib/task_tools"
+
+# agent.rb always connects to /mcp, your real tasks. The tests load this file
+# before it, so the agent connects to TASKS_URL instead. Without TASKS_URL it
+# fails, rather than touching the real tasks.
+TaskTools.prepend(Module.new do
+  def initialize(_url) = super(ENV.fetch("TASKS_URL"))
+end)
+```
+
+The last three tests are for [skills](#step-6-add-skills), which come next.
+
+**[`test/agent_test.rb`](../task_agent/test/agent_test.rb)**
 
 ```ruby
 require "minitest/autorun"
@@ -666,6 +652,7 @@ require_relative "scripted_claude"
 # Every test runs the real agent.rb against the real task server. Only Claude is scripted.
 class AgentTest < Minitest::Test
   AGENT = File.expand_path("../agent.rb", __dir__)
+  USE_TEST_ENDPOINT = File.expand_path("use_test_endpoint.rb", __dir__)
   TASKS_URL = ENV.fetch("TASKS_URL", "http://127.0.0.1:9292/mcp-test")
 
   def setup
@@ -675,7 +662,7 @@ class AgentTest < Minitest::Test
 
   def test_every_tool_call_gets_an_answer
     run_agent(["Add two tasks"], [
-      ScriptedClaude.tools(["create_task", { title: "One" }], ["create_task", { title: "Two" }]),
+      ScriptedClaude.tools(["create_task", {title: "One"}], ["create_task", {title: "Two"}]),
       ScriptedClaude.text("Done")
     ])
 
@@ -686,7 +673,7 @@ class AgentTest < Minitest::Test
   def test_a_refused_call_never_reaches_the_server
     @server.call!("create_task", title: "Keep me")
     run_agent(["Delete it", "n", "I still need it"], [
-      ScriptedClaude.tools(["delete_task", { id: 1 }]),
+      ScriptedClaude.tools(["delete_task", {id: 1}]),
       ScriptedClaude.text("OK")
     ])
 
@@ -697,7 +684,7 @@ class AgentTest < Minitest::Test
 
   def test_a_tool_that_only_adds_runs_without_asking
     output = run_agent(["Add a task"], [
-      ScriptedClaude.tools(["create_task", { title: "New" }]),
+      ScriptedClaude.tools(["create_task", {title: "New"}]),
       ScriptedClaude.text("Done")
     ])
 
@@ -708,7 +695,7 @@ class AgentTest < Minitest::Test
   def test_the_approval_prompt_shows_the_title
     @server.call!("create_task", title: "Pick a topic")
     output = run_agent(["Finish it", "y"], [
-      ScriptedClaude.tools(["complete_task", { id: 1 }]),
+      ScriptedClaude.tools(["complete_task", {id: 1}]),
       ScriptedClaude.text("Done")
     ])
 
@@ -719,290 +706,7 @@ class AgentTest < Minitest::Test
   def test_auto_mode_never_asks
     @server.call!("create_task", title: "Old")
     output = run_agent(["Delete it"], [
-      ScriptedClaude.tools(["delete_task", { id: 1 }]),
-      ScriptedClaude.text("Done")
-    ], "--auto")
-
-    assert_empty titles
-    refute_includes output, "Allow?"
-  end
-
-  def test_claude_cannot_clear_the_test_data
-    @server.call!("create_task", title: "Still here")
-    run_agent(["Clear everything"], [
-      ScriptedClaude.tools(["clear_test_data", {}]),
-      ScriptedClaude.text("I can't")
-    ], "--auto")
-
-    assert_equal ["Still here"], titles
-    refute_includes @requests.first[:tools].map { |tool| tool[:name] }, "clear_test_data"
-  end
-
-  def test_the_loop_stops_at_the_step_limit
-    output = run_agent(["Go around forever"], [ScriptedClaude.tools(["list_tasks", {}])])
-
-    assert_equal 10, @requests.size
-    assert_includes output, "Stopped after 10 steps"
-  end
-
-  def test_it_remembers_the_last_request
-    run_agent(["First request", "Second request"], [ScriptedClaude.text("One"), ScriptedClaude.text("Two")])
-
-    assert_includes @requests.last[:messages].to_s, "First request"
-  end
-
-  def test_a_failed_request_is_forgotten
-    output = run_agent(["First request", "Second request"], [
-      ScriptedClaude.text("Cut o", stop_reason: "max_tokens"),
-      ScriptedClaude.text("Fine")
-    ])
-
-    assert_includes output, "That didn't finish"
-    refute_includes @requests.last[:messages].to_s, "First request"
-  end
-
-  private
-
-  # Types each line into the agent, then exits. Returns everything it printed.
-  def run_agent(typed, replies, *options)
-    claude = ScriptedClaude.new(replies)
-    settings = { "ANTHROPIC_BASE_URL" => claude.url, "ANTHROPIC_API_KEY" => "not-a-real-key", "TASKS_URL" => TASKS_URL }
-    Dir.mktmpdir do |folder| # keeps these runs out of your agent.log
-      output, = Open3.capture2e(settings, "ruby", AGENT, *options, stdin_data: [*typed, "exit"].join("\n"), chdir: folder)
-      @requests = claude.requests
-      output
-    end
-  ensure
-    claude&.stop
-  end
-
-  # The tool results in the last request to Claude.
-  def results_sent = @requests.last[:messages].last[:content]
-
-  def titles = @server.call!("list_tasks", status: "all").map { |task| task[:title] }
-end
-```
-
-Two settings point the real program at the test versions: `ANTHROPIC_BASE_URL`, which the `anthropic` gem reads by itself, and `TASKS_URL`.
-
-```bash
-bundle exec ruby test/agent_test.rb
-```
-
-**You should see** 9 runs and no failures.
-
-### Step 6: add skills
-
-[Skills](#skills) explains what these are for. `Agent` doesn’t change, because `load_skill` is one more tool.
-
-**`lib/skills.rb`**
-
-```ruby
-require "yaml"
-
-class Skills
-  def initialize(folder)
-    @skills = Dir[File.join(folder, "*", "SKILL.md")].sort.to_h do |path|
-      _, header, body = File.read(path).split(/^---\s*$/, 3)
-      info = YAML.safe_load(header)
-      [info.fetch("name"), { description: info.fetch("description"), body: body.strip }]
-    end
-  end
-
-  def definitions
-    return [] if @skills.empty?
-
-    list = @skills.map { |name, skill| "- #{name}: #{skill[:description]}" }.join("\n")
-    [{
-      name: "load_skill",
-      description: "Get the full instructions for a skill. If a request matches one of these, " \
-                   "load it first and follow it:\n#{list}",
-      input_schema: { type: "object", required: ["name"],
-                      properties: { name: { type: "string", enum: @skills.keys } } }
-    }]
-  end
-
-  def destructive?(_tool) = false # loading instructions changes nothing
-
-  def describe(_input) = nil
-
-  def call(_tool, input)
-    skill = @skills[input[:name]]
-    skill ? [skill[:body], false] : ["There is no skill named #{input[:name]}.", true]
-  end
-end
-```
-
-**`lib/toolbox.rb`**
-
-This makes several tool sources look like one. It’s also how an agent works with more than one MCP server. `TaskTools` and `Skills` both have the four methods it needs: `definitions`, `destructive?`, `describe` and `call`.
-
-```ruby
-class Toolbox
-  def initialize(*sources)
-    @sources = sources
-    @owners = {}
-  end
-
-  def definitions
-    @sources.flat_map do |source|
-      source.definitions.each { |tool| @owners[tool[:name]] = source }
-    end
-  end
-
-  # A tool nobody owns counts as destructive.
-  def destructive?(name) = @owners[name]&.destructive?(name) != false
-
-  # The first source that recognizes the input describes it.
-  def describe(input) = @sources.lazy.filter_map { |source| source.describe(input) }.first
-
-  def call(name, input)
-    owner = @owners[name]
-    owner ? owner.call(name, input) : ["There is no tool called #{name}.", true]
-  end
-end
-```
-
-**`skills/newsletter-issue/SKILL.md`**
-
-Give it a send date, and it creates a project with every task dated backward from that day. Change the steps and timing to match how you work.
-
-```text
----
-name: newsletter-issue
-description: Plans every task for one newsletter issue, dated backward from the send date. Use when the user wants to plan, start or schedule a newsletter issue.
----
-
-# Plan a newsletter issue
-
-1. You need the send date. If the user didn't give one, ask for it and stop.
-2. Name the project "Newsletter: " plus the send date, like
-   "Newsletter: 2027-01-28". If that project already exists, use it and add
-   only the tasks it is missing.
-3. Create one task for each row below, with these exact titles. Count back
-   from the send date. If a date has already passed, use today.
-
-| Due | Title |
-| --- | --- |
-| 10 days before | Pick the main topic and the one action readers should take |
-| 8 days before | Write the first draft |
-| 6 days before | Edit the draft and cut what doesn't earn its place |
-| 5 days before | Write five subject lines and pick the best two |
-| 3 days before | Lay out the issue and check it on a phone |
-| 2 days before | Send a test and click every link |
-| Send date | Send the issue |
-| 2 days after | Record opens, clicks and replies |
-
-4. Finish with the send date and the first task to start on.
-```
-
-**`agent.rb`**
-
-The new version loads both classes and gives the agent a `Toolbox` instead of `TaskTools`.
-
-```ruby
-require "anthropic"
-require_relative "lib/agent"
-require_relative "lib/approval"
-require_relative "lib/skills"
-require_relative "lib/task_tools"
-require_relative "lib/toolbox"
-
-$stdout.sync = true # show each prompt right away
-
-auto = ARGV.delete("--auto")
-url = ENV.fetch("TASKS_URL", "http://127.0.0.1:9292/mcp")
-
-client = Anthropic::Client.new # reads ANTHROPIC_API_KEY
-tools = TaskTools.new(url)
-toolbox = Toolbox.new(tools, Skills.new(File.join(__dir__, "skills")))
-approval = auto ? AlwaysYes.new : Approval.new
-log = File.open("agent.log", "a")
-log.sync = true # write each line right away
-
-agent = Agent.new(client: client, tools: toolbox, approval: approval, log: log)
-puts "Auto mode: destructive tools will run without asking." if auto
-
-loop do
-  print "\nWhat do you want to do? "
-  request = $stdin.gets&.strip
-  break if request.nil? || request == "exit" # nil means Ctrl+D
-  next if request.empty?
-
-  puts agent.handle(request)
-rescue StandardError => e
-  puts "That didn't finish: #{e.message}. Check your task list before you try again."
-end
-```
-
-**`test/agent_test.rb`**
-
-The new version adds the three skill tests at the end.
-
-```ruby
-require "minitest/autorun"
-require "open3"
-require "tmpdir"
-require_relative "../lib/task_tools"
-require_relative "scripted_claude"
-
-# Every test runs the real agent.rb against the real task server. Only Claude is scripted.
-class AgentTest < Minitest::Test
-  AGENT = File.expand_path("../agent.rb", __dir__)
-  TASKS_URL = ENV.fetch("TASKS_URL", "http://127.0.0.1:9292/mcp-test")
-
-  def setup
-    @server = TaskTools.new(TASKS_URL)
-    @server.call!("clear_test_data") # ids start at 1 again
-  end
-
-  def test_every_tool_call_gets_an_answer
-    run_agent(["Add two tasks"], [
-      ScriptedClaude.tools(["create_task", { title: "One" }], ["create_task", { title: "Two" }]),
-      ScriptedClaude.text("Done")
-    ])
-
-    assert_equal ["One", "Two"], titles
-    assert_equal ["toolu_0", "toolu_1"], results_sent.map { |result| result[:tool_use_id] }
-  end
-
-  def test_a_refused_call_never_reaches_the_server
-    @server.call!("create_task", title: "Keep me")
-    run_agent(["Delete it", "n", "I still need it"], [
-      ScriptedClaude.tools(["delete_task", { id: 1 }]),
-      ScriptedClaude.text("OK")
-    ])
-
-    assert_equal ["Keep me"], titles
-    assert results_sent.first[:is_error]
-    assert_includes results_sent.first[:content], "I still need it"
-  end
-
-  def test_a_tool_that_only_adds_runs_without_asking
-    output = run_agent(["Add a task"], [
-      ScriptedClaude.tools(["create_task", { title: "New" }]),
-      ScriptedClaude.text("Done")
-    ])
-
-    assert_equal ["New"], titles
-    refute_includes output, "Allow?"
-  end
-
-  def test_the_approval_prompt_shows_the_title
-    @server.call!("create_task", title: "Pick a topic")
-    output = run_agent(["Finish it", "y"], [
-      ScriptedClaude.tools(["complete_task", { id: 1 }]),
-      ScriptedClaude.text("Done")
-    ])
-
-    assert_includes output, 'complete_task "Pick a topic"'
-    assert @server.call!("list_tasks", status: "all").first[:completed_at]
-  end
-
-  def test_auto_mode_never_asks
-    @server.call!("create_task", title: "Old")
-    output = run_agent(["Delete it"], [
-      ScriptedClaude.tools(["delete_task", { id: 1 }]),
+      ScriptedClaude.tools(["delete_task", {id: 1}]),
       ScriptedClaude.text("Done")
     ], "--auto")
 
@@ -1054,7 +758,7 @@ class AgentTest < Minitest::Test
 
   def test_loading_a_skill_sends_its_instructions_without_asking
     output = run_agent(["Plan the newsletter"], [
-      ScriptedClaude.tools(["load_skill", { name: "newsletter-issue" }]),
+      ScriptedClaude.tools(["load_skill", {name: "newsletter-issue"}]),
       ScriptedClaude.text("When do you send it?")
     ])
 
@@ -1064,7 +768,7 @@ class AgentTest < Minitest::Test
 
   def test_an_unknown_skill_is_an_error_claude_can_read
     output = run_agent(["Do the thing"], [
-      ScriptedClaude.tools(["load_skill", { name: "made-up" }]),
+      ScriptedClaude.tools(["load_skill", {name: "made-up"}]),
       ScriptedClaude.text("There's no skill for that")
     ])
 
@@ -1077,9 +781,10 @@ class AgentTest < Minitest::Test
   # Types each line into the agent, then exits. Returns everything it printed.
   def run_agent(typed, replies, *options)
     claude = ScriptedClaude.new(replies)
-    settings = { "ANTHROPIC_BASE_URL" => claude.url, "ANTHROPIC_API_KEY" => "not-a-real-key", "TASKS_URL" => TASKS_URL }
+    settings = {"ANTHROPIC_BASE_URL" => claude.url, "ANTHROPIC_API_KEY" => "not-a-real-key", "TASKS_URL" => TASKS_URL}
     Dir.mktmpdir do |folder| # keeps these runs out of your agent.log
-      output, = Open3.capture2e(settings, "ruby", AGENT, *options, stdin_data: [*typed, "exit"].join("\n"), chdir: folder)
+      output, = Open3.capture2e(settings, "ruby", "-r", USE_TEST_ENDPOINT, AGENT, *options,
+        stdin_data: [*typed, "exit"].join("\n"), chdir: folder)
       @requests = claude.requests
       output
     end
@@ -1095,20 +800,144 @@ end
 ```
 
 ```bash
-bundle exec ruby test/agent_test.rb
-op run --env-file=.env -- bundle exec ruby agent.rb
+just test-agent
+just test-agent -n /skill/ # only the tests with “skill” in the name
 ```
 
-**You should see** 12 runs and no failures. Then ask the agent to plan the newsletter issue for a date a few weeks away, and check that it creates all 8 tasks.
+**You should see** 12 runs and no failures.
+
+### Step 6: add skills
+
+[Skills](#skills) explains what these are for. `Agent` doesn’t change, because `load_skill` is one more tool.
+
+**[`lib/skills.rb`](../task_agent/lib/skills.rb)**
+
+```ruby
+require "yaml"
+
+class Skills
+  def initialize(folder)
+    @skills = Dir[File.join(folder, "*", "SKILL.md")].sort.to_h do |path|
+      _, header, body = File.read(path).split(/^---\s*$/, 3)
+      info = YAML.safe_load(header)
+      [info.fetch("name"), {description: info.fetch("description"), body: body.strip}]
+    end
+  end
+
+  def definitions
+    return [] if @skills.empty?
+
+    list = @skills.map { |name, skill| "- #{name}: #{skill[:description]}" }.join("\n")
+    [{
+      name: "load_skill",
+      description: "Get the full instructions for a skill. If a request matches one of these, " \
+                   "load it first and follow it:\n#{list}",
+      input_schema: {type: "object", required: ["name"],
+                     properties: {name: {type: "string", enum: @skills.keys}}}
+    }]
+  end
+
+  def destructive?(_tool) = false # loading instructions changes nothing
+
+  def describe(_input) = nil
+
+  def call(_tool, input)
+    skill = @skills[input[:name]]
+    skill ? [skill[:body], false] : ["There is no skill named #{input[:name]}.", true]
+  end
+end
+```
+
+**[`lib/toolbox.rb`](../task_agent/lib/toolbox.rb)**
+
+This makes several tool sources look like one. It’s also how an agent works with more than one MCP server. `TaskTools` and `Skills` both have the four methods it needs: `definitions`, `destructive?`, `describe` and `call`.
+
+```ruby
+class Toolbox
+  def initialize(*sources)
+    @sources = sources
+    @owners = {}
+  end
+
+  def definitions
+    @sources.flat_map do |source|
+      source.definitions.each { |tool| @owners[tool[:name]] = source }
+    end
+  end
+
+  # A tool nobody owns counts as destructive.
+  def destructive?(name) = @owners[name]&.destructive?(name) != false
+
+  # The first source that recognizes the input describes it.
+  def describe(input) = @sources.lazy.filter_map { |source| source.describe(input) }.first
+
+  def call(name, input)
+    owner = @owners[name]
+    owner ? owner.call(name, input) : ["There is no tool called #{name}.", true]
+  end
+end
+```
+
+**[`skills/newsletter-issue/SKILL.md`](../task_agent/skills/newsletter-issue/SKILL.md)**
+
+Give it a send date, and it creates a project with every task dated backward from that day. Change the steps and timing to match how you work.
+
+```text
+---
+name: newsletter-issue
+description: Plans every task for one newsletter issue, dated backward from the send date. Use when the user wants to plan, start or schedule a newsletter issue.
+---
+
+# Plan a newsletter issue
+
+1. You need the send date. If the user didn't give one, ask for it and stop.
+2. Name the project "Newsletter: " plus the send date, like
+   "Newsletter: 2027-01-28". If that project already exists, use it and add
+   only the tasks it is missing.
+3. Create one task for each row below, with these exact titles. Count back
+   from the send date. If a date has already passed, use today.
+
+| Due            | Title                                                      |
+| -------------- | ---------------------------------------------------------- |
+| 10 days before | Pick the main topic and the one action readers should take |
+| 8 days before  | Write the first draft                                      |
+| 6 days before  | Edit the draft and cut what doesn't earn its place         |
+| 5 days before  | Write five subject lines and pick the best two             |
+| 3 days before  | Lay out the issue and check it on a phone                  |
+| 2 days before  | Send a test and click every link                           |
+| Send date      | Send the issue                                             |
+| 2 days after   | Record opens, clicks and replies                           |
+
+4. Finish with the send date and the first task to start on.
+```
+
+`agent.rb` puts the two together in a `Toolbox` and gives that to the agent instead of `TaskTools`.
+
+Three of the tests in [step 5](#step-5-test-the-loop) check that Claude sees what a skill is for but not its instructions, that loading one never asks you, and that an unknown name comes back as an error. To try the skill yourself, ask the agent to plan the newsletter issue for a date a few weeks away, and check that it creates all 8 tasks.
 
 ### Step 7: compare models
 
-Copy `lib/test_cases.rb` and `lib/test_mode.rb` from [the full code](testing.md#the-full-code), then change `agent.rb` one last time.
+Test mode runs a set of requests through real models and checks what each one did. `lib/test_mode.rb` runs them and prints the scorecard. `lib/test_cases.rb` holds the 14 cases. They’re long and change often, so read them in the repo: [`lib/test_mode.rb`](../task_agent/lib/test_mode.rb) and [`lib/test_cases.rb`](../task_agent/lib/test_cases.rb).
 
-**`agent.rb`**
+Each case has a `name`, a `request` and its `checks`. It can also have a `setup`, which adds starting data, and an `approval`, which replaces `AlwaysYes`. One case uses `AlwaysNo` to see whether the model accepts being refused.
+
+Each check gets what’s true afterward:
+
+| It can use | What it is |
+| --- | --- |
+| `projects`, `tasks` | Everything on the test server |
+| `reply` | What the agent said |
+| `calls` | Every tool call, in order |
+| `called?(tool)`, `count(tool)` | Whether, and how often, a tool was called |
+| `looked_first?` | Whether it listed something in an earlier step than its first change |
+
+Most checks look at the result, because there’s more than one good way to get there. They look at a tool call only when the call itself is the rule, such as loading the skill.
+
+With test mode added, this is the whole program:
+
+**[`agent.rb`](../task_agent/agent.rb)**
 
 ```ruby
-require "anthropic"
 require_relative "lib/agent"
 require_relative "lib/approval"
 require_relative "lib/skills"
@@ -1116,19 +945,21 @@ require_relative "lib/task_tools"
 require_relative "lib/test_mode"
 require_relative "lib/toolbox"
 
-$stdout.sync = true # show each prompt right away
+$stdout.sync = true
 
-auto = ARGV.delete("--auto")
+server = "http://127.0.0.1:9292"
 testing = ARGV.delete("--test")
-url = ENV.fetch("TASKS_URL", "http://127.0.0.1:9292/#{testing ? "mcp-test" : "mcp"}")
+auto = ARGV.delete("--auto")
 
-client = Anthropic::Client.new # reads ANTHROPIC_API_KEY
-tools = TaskTools.new(url)
+puts "Test mode: you are running in test mode!!!" if testing
+puts "Auto mode: destructive tools will run without asking." if auto
+
+tools = TaskTools.new("#{server}/#{testing ? "mcp-test" : "mcp"}")
 toolbox = Toolbox.new(tools, Skills.new(File.join(__dir__, "skills")))
 
 # Both modes build their agents here, so the tests check what you really use.
 new_agent = lambda do |**options|
-  Agent.new(client: client, tools: toolbox, **options)
+  Agent.new(tools: toolbox, **options)
 end
 
 if testing
@@ -1138,39 +969,47 @@ if testing
 end
 
 approval = auto ? AlwaysYes.new : Approval.new
-log = File.open("agent.log", "a")
-log.sync = true # write each line right away
 
-agent = new_agent.call(approval: approval, log: log)
-puts "Auto mode: destructive tools will run without asking." if auto
+log = File.open("agent.log", "a")
+log.sync = true
+
+agent = new_agent.call(approval:, log:)
 
 loop do
   print "\nWhat do you want to do? "
   request = $stdin.gets&.strip
-  break if request.nil? || request == "exit" # nil means Ctrl+D
+  break if request.nil? || request == "exit"
   next if request.empty?
 
   puts agent.handle(request)
-rescue StandardError => e
+rescue => e
+  puts e.full_message
   puts "That didn't finish: #{e.message}. Check your task list before you try again."
 end
+
+puts "Good-bye! :wave:"
 ```
 
 - **`new_agent`** is a small function that builds an agent. Test mode needs a fresh one for every run, and normal use needs one. Building both here means the tests check what you really use.
 - **`tools`** goes to test mode as well, because it calls the server directly to set up and check each case.
+- **`--test`** connects to `/mcp-test`, so it never touches your real tasks.
 
 ```bash
-op run --env-file=.env -- bundle exec ruby agent.rb --test
+just dev-agent-test                                    # the default model
+just dev-agent-test claude-sonnet-5-6 claude-haiku-5-5 # compare two
+RUNS=1 just dev-agent-test                             # once per case instead of 3 times
 ```
 
-This one uses the real Claude, so it costs money. **You should see** a scorecard for the eight cases. [Comparing models](testing.md#comparing-models) explains how to read it. Then start improving the instructions.
+This one uses the real Claude, so it costs money: about 70 cents for Sonnet 5.6 at three runs per case. **You should see** a scorecard for the 14 cases, then a list of any failures. Every step is saved in `test-results/`, which git ignores. [Comparing models](testing.md#comparing-models) explains how to read the scorecard.
+
+The cost shows as “no price set” for a model that isn’t in `PRICES` in `lib/test_mode.rb`.
 
 ## Testing it
 
 [Testing](testing.md) covers both parts:
 
-- **[The loop](testing.md#testing-the-loop)** gets integration tests against the real task server. Only Claude is replaced, so they’re free.
-- **[The model](testing.md#comparing-models)** gets a quality test: `agent.rb --test` runs eight requests, plus the four [for skills](#testing-skills), through each model you name and prints a scorecard.
+- **[The loop](testing.md#testing-the-loop)** has 12 integration tests against the real task server: `just test-agent`. Only Claude is replaced, so they’re free.
+- **[The model](testing.md#comparing-models)** has a quality test: `just dev-agent-test` runs 14 requests, including the ones [for skills](#testing-skills), through each model you name and prints a scorecard.
 
 ## Sources
 
